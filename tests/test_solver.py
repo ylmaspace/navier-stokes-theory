@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from navier_stokes import SpectralNavierStokes3D, taylor_green_vortex
+from navier_stokes.audit import run_audit
 
 
 def make_solver(n=8, nu=0.1):
@@ -11,15 +12,13 @@ def make_solver(n=8, nu=0.1):
 
 
 def test_taylor_green_is_divergence_free():
-    solver = make_solver()
-    assert solver.diagnostics(0.0).divergence_rms < 1e-12
+    assert make_solver().diagnostics(0.0).divergence_rms < 1e-12
 
 
 def test_projection_removes_divergence():
     solver = SpectralNavierStokes3D(n=8, viscosity=0.1)
     rng = np.random.default_rng(42)
-    velocity = rng.normal(size=(3, 8, 8, 8))
-    solver.set_velocity(velocity)
+    solver.set_velocity(rng.normal(size=(3, 8, 8, 8)))
     assert solver.diagnostics(0.0).divergence_rms < 1e-11
 
 
@@ -28,25 +27,36 @@ def test_viscous_flow_loses_kinetic_energy():
     before = solver.diagnostics(0.0).kinetic_energy
     for _ in range(10):
         solver.step(0.001)
-    after = solver.diagnostics(0.01).kinetic_energy
-    assert after < before
+    assert solver.diagnostics(0.01).kinetic_energy < before
 
 
 def test_adaptive_time_step_is_positive_and_respects_cap():
-    solver = make_solver()
-    dt = solver.suggest_dt(cfl_target=0.3, dt_max=0.002)
+    dt = make_solver().suggest_dt(cfl_target=0.3, dt_max=0.002)
     assert 0.0 < dt <= 0.002
 
 
-def test_viscous_dissipation_is_nonnegative():
-    solver = make_solver()
-    assert solver.diagnostics(0.0).viscous_dissipation >= 0.0
+def test_viscous_dissipation_matches_twice_viscosity_enstrophy():
+    diag = make_solver().diagnostics(0.0)
+    assert diag.viscous_dissipation == pytest.approx(
+        2.0 * 0.1 * diag.enstrophy, rel=1e-10
+    )
 
 
-def test_step_rejects_nonpositive_dt():
-    solver = make_solver()
+@pytest.mark.parametrize("bad_dt", [0.0, -1.0, float("nan"), float("inf")])
+def test_step_rejects_invalid_dt(bad_dt):
     with pytest.raises(ValueError):
-        solver.step(0.0)
+        make_solver().step(bad_dt)
+
+
+def test_rejects_complex_velocity():
+    solver = SpectralNavierStokes3D(n=8, viscosity=0.1)
+    with pytest.raises(ValueError, match="real-valued"):
+        solver.set_velocity(np.ones((3, 8, 8, 8), dtype=np.complex128))
+
+
+def test_rejects_nonfinite_physical_parameters():
+    with pytest.raises(ValueError):
+        SpectralNavierStokes3D(n=8, viscosity=float("nan"))
 
 
 def test_solver_stays_finite_and_nearly_incompressible():
@@ -55,3 +65,12 @@ def test_solver_stays_finite_and_nearly_incompressible():
         solver.step(0.001)
     assert np.all(np.isfinite(solver.velocity()))
     assert solver.diagnostics(0.005).divergence_rms < 1e-10
+
+
+def test_audit_writes_machine_and_human_readable_reports(tmp_path):
+    report = run_audit(
+        n=8, viscosity=0.01, dt=0.0005, final_time=0.002, output_dir=tmp_path
+    )
+    assert report["summary"]["millennium_prize_readiness"] == "NOT_ESTABLISHED"
+    assert (tmp_path / "audit_report.json").exists()
+    assert (tmp_path / "audit_report.md").exists()
