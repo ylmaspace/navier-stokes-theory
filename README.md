@@ -21,6 +21,7 @@ The project prioritizes transparent discretizations, convergence studies, invari
 - docs/ — mathematical formulation, numerical-method notes, validation protocol, research roadmap.
 - src/navier_stokes/ — solver, diagnostics, and command-line interface.
 - tests/ — deterministic unit and regression tests.
+- reports/ — generated audit reports (ignored by Git).
 - examples/ — reproducible example configurations.
 - .github/workflows/ — continuous integration.
 
@@ -34,12 +35,13 @@ python -m venv .venv
 # Linux/macOS: source .venv/bin/activate
 python -m pip install -e '.[dev]'
 pytest
+ns3d-audit
 python -m navier_stokes --help
 ```
 
 ## Current limitations
 
-This is experimental research software, not validated production CFD software. The baseline solver uses a periodic box, a Fourier pseudo-spectral spatial discretization, 2/3 dealiasing, and explicit time stepping. It is intended for modest CPU grids. It has no rigorous error bounds or singularity detector.
+This is experimental research software, not validated production CFD software. The baseline solver uses a periodic box, a Fourier pseudo-spectral spatial discretization, 2/3 dealiasing, and explicit time stepping. It is intended for modest CPU grids. It has no rigorous error bounds or singularity detector. The audit command tests selected numerical identities and exact solutions, then explicitly reports that Clay-level proof readiness is not established.
 
 ## Research integrity
 
