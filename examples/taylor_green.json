@@ -1,0 +1,12 @@
+{
+  "name": "taylor-green-baseline",
+  "description": "Small CPU smoke experiment; not a singularity test.",
+  "grid_n": 16,
+  "viscosity": 0.01,
+  "time_step": 0.001,
+  "steps": 100,
+  "report_every": 10,
+  "initial_condition": "taylor_green_vortex",
+  "domain": "[0, 2*pi)^3",
+  "forcing": "none"
+}
