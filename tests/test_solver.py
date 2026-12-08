@@ -32,6 +32,17 @@ def test_viscous_flow_loses_kinetic_energy():
     assert after < before
 
 
+def test_adaptive_time_step_is_positive_and_respects_cap():
+    solver = make_solver()
+    dt = solver.suggest_dt(cfl_target=0.3, dt_max=0.002)
+    assert 0.0 < dt <= 0.002
+
+
+def test_viscous_dissipation_is_nonnegative():
+    solver = make_solver()
+    assert solver.diagnostics(0.0).viscous_dissipation >= 0.0
+
+
 def test_step_rejects_nonpositive_dt():
     solver = make_solver()
     with pytest.raises(ValueError):
