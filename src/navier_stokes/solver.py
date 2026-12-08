@@ -1,11 +1,12 @@
-"""Small periodic Fourier pseudo-spectral solver for 3D incompressible flow.
+"""Periodic Fourier pseudo-spectral solver for 3D incompressible flow.
 
-This is an exploratory numerical tool, not a validated CFD package or proof instrument.
+Research/teaching implementation. It is not validated production CFD software
+and cannot prove a theorem about the continuum Navier-Stokes equations.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,16 +15,23 @@ FloatArray = NDArray[np.float64]
 ComplexArray = NDArray[np.complex128]
 
 
-def taylor_green_vortex(n: int, length: float = 2.0 * np.pi) -> FloatArray:
-    """Return a smooth, divergence-free 3D Taylor-Green-type initial velocity."""
-    if n < 4:
-        raise ValueError("n must be at least 4")
-    x = np.arange(n, dtype=float) * (length / n)
+def _finite_positive(name: str, value: float) -> float:
+    value = float(value)
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError(f"{name} must be finite and positive")
+    return value
+
+
+def taylor_green_vortex(n: int, length: float = 2.0 * math.pi) -> FloatArray:
+    """Smooth divergence-free Taylor-Green initial data on a periodic cube."""
+    if isinstance(n, bool) or int(n) != n or n < 4:
+        raise ValueError("n must be an integer >= 4")
+    length = _finite_positive("length", length)
+    x = np.arange(int(n), dtype=np.float64) * (length / int(n))
     X, Y, Z = np.meshgrid(x, x, x, indexing="ij")
     u = np.sin(X) * np.cos(Y) * np.cos(Z)
     v = -np.cos(X) * np.sin(Y) * np.cos(Z)
-    w = np.zeros_like(u)
-    return np.stack((u, v, w)).astype(np.float64, copy=False)
+    return np.stack((u, v, np.zeros_like(u))).astype(np.float64, copy=False)
 
 
 @dataclass(frozen=True)
@@ -40,27 +48,23 @@ class Diagnostics:
 class SpectralNavierStokes3D:
     """Periodic Fourier pseudo-spectral solver on [0,L)^3.
 
-    Derivatives use Fourier differentiation; the quadratic advective term is
-    evaluated in physical space and dealiased with a rectangular 2/3 mask.
-    Time integration is classical explicit RK4 with a caller-selected fixed dt.
+    The quadratic advective term is evaluated in physical space and dealiased
+    with a rectangular 2/3 mask. The Leray projector enforces incompressibility.
+    Time integration is classical explicit RK4; step stability remains the
+    caller's responsibility. The adaptive-step helper is only a heuristic.
     """
 
-    def __init__(self, n: int, viscosity: float, length: float = 2.0 * np.pi):
-        if n < 4 or n % 2:
+    def __init__(self, n: int, viscosity: float, length: float = 2.0 * math.pi):
+        if isinstance(n, bool) or int(n) != n or n < 4 or int(n) % 2:
             raise ValueError("n must be an even integer >= 4")
-        if viscosity <= 0.0:
-            raise ValueError("viscosity must be positive")
-        if length <= 0.0:
-            raise ValueError("length must be positive")
-
         self.n = int(n)
-        self.nu = float(viscosity)
-        self.length = float(length)
+        self.nu = _finite_positive("viscosity", viscosity)
+        self.length = _finite_positive("length", length)
         self.dx = self.length / self.n
 
         modes = np.fft.fftfreq(self.n, d=1.0 / self.n)
         mx, my, mz = np.meshgrid(modes, modes, modes, indexing="ij")
-        factor = 2.0 * np.pi / self.length
+        factor = 2.0 * math.pi / self.length
         self.kx, self.ky, self.kz = mx * factor, my * factor, mz * factor
         self.k2 = self.kx**2 + self.ky**2 + self.kz**2
         self.inv_k2 = np.zeros_like(self.k2)
@@ -76,8 +80,12 @@ class SpectralNavierStokes3D:
         self.velocity_hat: ComplexArray | None = None
 
     def _project(self, velocity_hat: ComplexArray) -> ComplexArray:
-        """Apply the Leray projection in Fourier space."""
-        dot = self.kx * velocity_hat[0] + self.ky * velocity_hat[1] + self.kz * velocity_hat[2]
+        """Apply the Fourier-space Leray projection."""
+        dot = (
+            self.kx * velocity_hat[0]
+            + self.ky * velocity_hat[1]
+            + self.kz * velocity_hat[2]
+        )
         projected = velocity_hat.copy()
         projected[0] -= self.kx * dot * self.inv_k2
         projected[1] -= self.ky * dot * self.inv_k2
@@ -88,7 +96,6 @@ class SpectralNavierStokes3D:
         velocity = np.fft.ifftn(velocity_hat, axes=(1, 2, 3)).real
         wave_numbers = (self.kx, self.ky, self.kz)
         advective = np.zeros_like(velocity)
-
         for component in range(3):
             for direction in range(3):
                 derivative_hat = 1j * wave_numbers[direction] * velocity_hat[component]
@@ -104,11 +111,16 @@ class SpectralNavierStokes3D:
 
     def set_velocity(self, velocity: FloatArray) -> None:
         expected = (3, self.n, self.n, self.n)
-        if velocity.shape != expected:
-            raise ValueError(f"velocity must have shape {expected}, got {velocity.shape}")
-        if not np.all(np.isfinite(velocity)):
-            raise ValueError("velocity contains non-finite values")
-        self.velocity_hat = np.fft.fftn(velocity, axes=(1, 2, 3))
+        array = np.asarray(velocity)
+        if array.shape != expected:
+            raise ValueError(f"velocity must have shape {expected}, got {array.shape}")
+        if np.iscomplexobj(array):
+            raise ValueError("velocity must be real-valued")
+        if not np.issubdtype(array.dtype, np.number) or not np.all(np.isfinite(array)):
+            raise ValueError("velocity must contain only finite real numbers")
+        self.velocity_hat = np.fft.fftn(
+            np.asarray(array, dtype=np.float64), axes=(1, 2, 3)
+        )
         self.velocity_hat = self._project(self.velocity_hat)
         self.velocity_hat *= self.dealias[None, :, :, :]
 
@@ -124,28 +136,32 @@ class SpectralNavierStokes3D:
     def suggest_dt(
         self, cfl_target: float = 0.4, safety: float = 0.8, dt_max: float = 1.0e-2
     ) -> float:
-        """Suggest a conservative explicit step from advective and viscous limits.
-
-        This is a practical stability heuristic, not a rigorous error estimator.
-        """
-        if not 0.0 < cfl_target <= 1.0:
+        """Suggest a conservative explicit step; this is not an error bound."""
+        cfl_target = float(cfl_target)
+        safety = float(safety)
+        dt_max = _finite_positive("dt_max", dt_max)
+        if not math.isfinite(cfl_target) or not 0.0 < cfl_target <= 1.0:
             raise ValueError("cfl_target must lie in (0, 1]")
-        if not 0.0 < safety <= 1.0:
+        if not math.isfinite(safety) or not 0.0 < safety <= 1.0:
             raise ValueError("safety must lie in (0, 1]")
-        if dt_max <= 0.0:
-            raise ValueError("dt_max must be positive")
 
         u = self.velocity()
-        speed_max = float(np.max(np.sqrt(np.sum(u * u, axis=0))))
-        advective_limit = float("inf") if speed_max == 0.0 else cfl_target * self.dx / speed_max
+        # L1 speed gives a conservative multidimensional advective rate.
+        advective_rate = float(np.max(np.sum(np.abs(u), axis=0))) / self.dx
+        advective_limit = (
+            float("inf") if advective_rate == 0.0 else cfl_target / advective_rate
+        )
         # RK4's negative-real-axis stability interval ends near -2.7853.
-        diffusive_limit = safety * 2.785293563 / (self.nu * float(np.max(self.k2)))
-        return min(float(dt_max), advective_limit, diffusive_limit)
+        max_k2 = float(np.max(self.k2[self.dealias]))
+        diffusive_limit = (
+            float("inf") if max_k2 == 0.0
+            else safety * 2.785293563 / (self.nu * max_k2)
+        )
+        return min(dt_max, advective_limit, diffusive_limit)
 
     def step(self, dt: float) -> None:
-        """Advance one RK4 step; the caller must choose a stable time step."""
-        if dt <= 0.0:
-            raise ValueError("dt must be positive")
+        """Advance one RK4 step with a finite positive time increment."""
+        dt = _finite_positive("dt", dt)
         u0 = self._require_state()
         k1 = self._rhs(u0)
         k2 = self._rhs(u0 + 0.5 * dt * k1)
@@ -156,6 +172,12 @@ class SpectralNavierStokes3D:
         self.velocity_hat *= self.dealias[None, :, :, :]
 
     def diagnostics(self, time: float, dt: float | None = None) -> Diagnostics:
+        time = float(time)
+        if not math.isfinite(time):
+            raise ValueError("time must be finite")
+        if dt is not None:
+            dt = _finite_positive("dt", dt)
+
         uhat = self._require_state()
         u = self.velocity()
         derivatives = [
@@ -171,17 +193,22 @@ class SpectralNavierStokes3D:
         max_vorticity = float(np.sqrt(np.max(omega_sq)))
 
         divergence_hat = (
-            1j * self.kx * uhat[0] + 1j * self.ky * uhat[1] + 1j * self.kz * uhat[2]
+            1j * self.kx * uhat[0]
+            + 1j * self.ky * uhat[1]
+            + 1j * self.kz * uhat[2]
         )
         divergence = np.fft.ifftn(divergence_hat).real
         divergence_rms = float(np.sqrt(np.mean(divergence**2)))
-        speed_max = float(np.max(np.sqrt(np.sum(u * u, axis=0))))
-        cfl = 0.0 if dt is None else speed_max * dt / self.dx
-        gradient_sq_mean = sum(float(np.mean(d * d)) for component in derivatives for d in component)
+        # CFL uses max_x (|u_1|+|u_2|+|u_3|) dt / dx.
+        advective_rate = float(np.max(np.sum(np.abs(u), axis=0))) / self.dx
+        cfl = 0.0 if dt is None else advective_rate * dt
+        gradient_sq_mean = sum(
+            float(np.mean(d * d)) for component in derivatives for d in component
+        )
         viscous_dissipation = self.nu * gradient_sq_mean
 
         return Diagnostics(
-            time=float(time),
+            time=time,
             kinetic_energy=energy,
             enstrophy=enstrophy,
             max_vorticity=max_vorticity,
