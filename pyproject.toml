@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ylma-navier-stokes-theory"
-version = "0.1.0"
+version = "0.2.0"
 description = "CPU-first reproducible research laboratory for 3D incompressible Navier-Stokes"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,6 +17,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 ns3d = "navier_stokes.cli:main"
+ns3d-audit = "navier_stokes.audit:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
