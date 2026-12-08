@@ -16,7 +16,11 @@ The zero mode is left unchanged. This enforces the divergence-free condition up 
 
 ## Time integration
 
-Classical explicit fourth-order Runge-Kutta (RK4) with fixed time step is used. It is simple and transparent, but it is not adaptive and does not guarantee stability for arbitrary dt. Users must monitor the CFL diagnostic and repeat experiments with smaller time steps.
+Classical explicit fourth-order Runge-Kutta (RK4) is used. A fixed time step is available for controlled comparisons. An optional step-size suggestion limits both the advective CFL and the explicit viscous stability scale. This is a practical heuristic, not a rigorous error estimator; users must still repeat experiments with smaller time steps.
+
+## Diagnostics
+
+The solver reports kinetic energy, enstrophy, maximum vorticity, divergence RMS, CFL, and the viscous dissipation rate nu times the spatial mean of the squared velocity gradient. For an unforced periodic incompressible solution, the continuous energy identity predicts that kinetic energy decreases at this dissipation rate. Discrete residuals must be assessed under time-step and resolution refinement.
 
 ## Resource profile
 
@@ -24,4 +28,4 @@ Storage and FFT cost scale with the number of grid points, N^3. The code is inte
 
 ## Deliberate omissions
 
-Version 0.1 has no forcing model, no adaptive time stepping, no rigorous a posteriori error estimator, no interval arithmetic, and no theorem prover integration. These are explicit limitations, not hidden capabilities.
+Version 0.1 has no forcing model, no rigorous a posteriori error estimator, no interval arithmetic, and no theorem prover integration. These are explicit limitations, not hidden capabilities.
