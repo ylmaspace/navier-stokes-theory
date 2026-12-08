@@ -1,12 +1,14 @@
 """Numerical audit report; it cannot certify a continuum theorem or prize eligibility."""
 from __future__ import annotations
 import argparse
-from datetime import datetime, timezone
 import json
 import math
-from pathlib import Path
 import platform
 import sys
+from datetime import UTC, datetime
+from itertools import pairwise
+from pathlib import Path
+
 import numpy as np
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
@@ -90,7 +92,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     for resolution in resolutions:
         fields[resolution] = _run_tg(resolution, viscosity, dt, final_time)[0]
     grid_differences = []
-    for low, high in zip(resolutions[:-1], resolutions[1:]):
+    for low, high in pairwise(resolutions):
         restricted = fields[high][:, ::2, ::2, ::2]
         error = float(np.linalg.norm(fields[low] - restricted) /
                       max(np.linalg.norm(restricted), 1e-30))
@@ -104,7 +106,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     failed = len(checks) - passed
     report = {
         "title": "Navier-Stokes Theory Lab — Audit",
-        "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_utc": datetime.now(UTC).isoformat(),
         "version": "0.2.0",
         "python": sys.version.split()[0],
         "numpy": np.__version__,
