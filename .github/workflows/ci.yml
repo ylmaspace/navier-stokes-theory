@@ -9,6 +9,10 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: init.defaultObjectFormat
+      GIT_CONFIG_VALUE_0: sha256
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
@@ -28,3 +32,5 @@ jobs:
         run: ruff check src tests
       - name: Test
         run: pytest
+      - name: Numerical audit smoke test
+        run: ns3d-audit --n 8 --nu 0.01 --dt 0.0005 --final-time 0.002 --output-dir reports/ci
