@@ -34,6 +34,7 @@ class Diagnostics:
     max_vorticity: float
     divergence_rms: float
     cfl: float
+    viscous_dissipation: float
 
 
 class SpectralNavierStokes3D:
@@ -120,6 +121,27 @@ class SpectralNavierStokes3D:
         """Return the real-space velocity field."""
         return np.fft.ifftn(self._require_state(), axes=(1, 2, 3)).real
 
+    def suggest_dt(
+        self, cfl_target: float = 0.4, safety: float = 0.8, dt_max: float = 1.0e-2
+    ) -> float:
+        """Suggest a conservative explicit step from advective and viscous limits.
+
+        This is a practical stability heuristic, not a rigorous error estimator.
+        """
+        if not 0.0 < cfl_target <= 1.0:
+            raise ValueError("cfl_target must lie in (0, 1]")
+        if not 0.0 < safety <= 1.0:
+            raise ValueError("safety must lie in (0, 1]")
+        if dt_max <= 0.0:
+            raise ValueError("dt_max must be positive")
+
+        u = self.velocity()
+        speed_max = float(np.max(np.sqrt(np.sum(u * u, axis=0))))
+        advective_limit = float("inf") if speed_max == 0.0 else cfl_target * self.dx / speed_max
+        # RK4's negative-real-axis stability interval ends near -2.7853.
+        diffusive_limit = safety * 2.785293563 / (self.nu * float(np.max(self.k2)))
+        return min(float(dt_max), advective_limit, diffusive_limit)
+
     def step(self, dt: float) -> None:
         """Advance one RK4 step; the caller must choose a stable time step."""
         if dt <= 0.0:
@@ -155,6 +177,8 @@ class SpectralNavierStokes3D:
         divergence_rms = float(np.sqrt(np.mean(divergence**2)))
         speed_max = float(np.max(np.sqrt(np.sum(u * u, axis=0))))
         cfl = 0.0 if dt is None else speed_max * dt / self.dx
+        gradient_sq_mean = sum(float(np.mean(d * d)) for component in derivatives for d in component)
+        viscous_dissipation = self.nu * gradient_sq_mean
 
         return Diagnostics(
             time=float(time),
@@ -163,4 +187,5 @@ class SpectralNavierStokes3D:
             max_vorticity=max_vorticity,
             divergence_rms=divergence_rms,
             cfl=float(cfl),
+            viscous_dissipation=float(viscous_dissipation),
         )
