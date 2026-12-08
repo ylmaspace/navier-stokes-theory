@@ -1,5 +1,6 @@
 """Numerical audit report; it cannot certify a continuum theorem or prize eligibility."""
 from __future__ import annotations
+
 import argparse
 import json
 import math
