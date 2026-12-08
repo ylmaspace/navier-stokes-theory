@@ -10,6 +10,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
+
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 
