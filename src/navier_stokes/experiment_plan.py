@@ -12,7 +12,7 @@ Candidate = tuple[int, float, float]
 
 # Spatial/time choices keep the default CPU plan practical. Viscosity is sampled
 # continuously on a logarithmic scale rather than from a tiny fixed grid.
-RESOLUTIONS = (8, 12, 16, 24, 32, 48, 64)
+RESOLUTIONS = (8, 12, 16, 24, 32)
 TIME_STEPS = (0.000125, 0.00025, 0.0005)
 
 
