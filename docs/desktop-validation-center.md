@@ -37,12 +37,27 @@ The checkpoint is a progress-recovery mechanism, not a way to continue a partial
 computed numerical time step. A candidate is restarted from its initial condition
 if it had not completed when the process stopped.
 
-## Automatic verification
+## Staged research and automatic verification
 
-A candidate that passes the initial audit is automatically repeated from a fresh
-solver state and tested at `dt`, `dt/2`, and `dt/4`. Its audit and verification
-reports are saved separately. The current verification uses the same solver
-implementation, not a second independent solver.
+The engine evaluates candidates sequentially from the finite 27-point experiment
+matrix (resolution, viscosity, and time-step combinations). `--max` selects how
+many of those configurations are included; it does not create an unbounded search.
+
+1. **Screen:** run the eight-check numerical audit for the current candidate.
+2. **Reject and continue:** if any screening check fails, record the result and move
+   automatically to the next candidate.
+3. **Escalate:** only a candidate passing every screening check is labelled
+   `PROMISING` and sent to deeper verification.
+4. **Deep verification:** seven checks are reported: the initial gate, fresh-run
+   reproducibility, three-level temporal refinement, finite states at every time
+   step, incompressibility throughout the trajectory, unforced kinetic-energy
+   monotonicity, and the viscous-dissipation identity throughout.
+5. **Record:** preserve the audit, verification JSON/Markdown, trajectory metrics,
+   thresholds, operations, and overall status in the research dossier.
+
+The verification uses the same solver implementation, not a second independent
+solver. `NUMERICALLY_REPRODUCIBLE_LEAD` means only that this finite test battery
+passed. It is not a theorem, a continuum error bound, or a proof of a Clay alternative.
 
 ## Scientific boundaries
 
