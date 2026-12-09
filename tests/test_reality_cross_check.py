@@ -12,4 +12,4 @@ def test_reality_cross_check_compares_independent_analytic_backends():
     )
     assert report["summary"]["checks_total"] == 4
     assert report["summary"]["status"] == "PASS"
-    assert "not general CFD" in report["interpretation"].lower()
+    assert "not general cfd" in report["interpretation"].lower()
