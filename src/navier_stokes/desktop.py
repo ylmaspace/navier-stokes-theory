@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from .audit import run_audit
 from .experiment_plan import build_candidate_matrix
+from .verification import verify_candidate
 
 APP_NAME = "YLMA Navier-Stokes Lab"
 REPORT_ROOT = Path("reports")
@@ -285,12 +286,37 @@ class ResearchWorker(QThread):
                     n=n, viscosity=nu, dt=dt, final_time=0.002, output_dir=output_dir
                 )
                 summary = report["summary"]
+                verification = None
+                if summary["numerical_status"] == "PASS":
+                    self.log.emit(
+                        f"[VERIFY] Candidate {index}: repeating from a fresh state and "
+                        "checking dt, dt/2, dt/4."
+                    )
+                    verification = verify_candidate(
+                        n=n, viscosity=nu, dt=dt, final_time=0.002,
+                        initial_report=report, output_dir=output_dir,
+                    )
+                    verification_status = verification["status"]
+                    candidate_status = (
+                        "VERIFIED_NUMERICALLY"
+                        if verification_status == "NUMERICALLY_REPRODUCIBLE"
+                        else "AUDIT_PASS_VERIFICATION_INCONCLUSIVE"
+                    )
+                    self.log.emit(
+                        f"[VERIFY {verification_status}] "
+                        f"{verification['summary']['checks_passed']}/"
+                        f"{verification['summary']['checks_total']} deeper checks."
+                    )
+                else:
+                    candidate_status = "AUDIT_FAILED"
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": summary["checks_passed"],
                     "checks_failed": summary["checks_failed"],
                     "checks_total": summary["checks_total"],
-                    "status": summary["numerical_status"],
+                    "initial_audit_status": summary["numerical_status"],
+                    "verification_status": verification["status"] if verification else "NOT_RUN",
+                    "status": candidate_status,
                     "report_dir": str(output_dir.relative_to(workspace_root())),
                 }
             except Exception as exc:  # noqa: BLE001 - isolate a failed candidate and keep the sweep auditable
@@ -306,12 +332,12 @@ class ResearchWorker(QThread):
                 f"[{item['status']}] {item['checks_passed']}/{item['checks_total']} checks"
             )
             self.progress.emit(index, len(candidates))
-        passed = sum(item["status"] == "PASS" for item in self.results)
+        passed = sum(item["status"] == "VERIFIED_NUMERICALLY" for item in self.results)
         not_passed = len(self.results) - passed
         self.log.emit(f"[SUMMARY] {run_dir / 'research_summary.md'}")
         self.log.emit(
-            f"[RESULT] {passed} candidate(s) passed all configured checks; "
-            f"{not_passed} did not. No unique optimum is inferred from pass/fail gates."
+            f"[RESULT] {passed} candidate(s) passed the deeper numerical verification; "
+            f"{not_passed} failed or remain inconclusive. No proof or optimum is inferred."
         )
 
     def run_single_audit(self) -> None:
@@ -324,6 +350,14 @@ class ResearchWorker(QThread):
         }
         report = run_audit(**args)
         self.log.emit(json.dumps(report["summary"], indent=2))
+        if report["summary"]["numerical_status"] == "PASS":
+            self.log.emit("[VERIFY] Initial audit passed; starting repeatability and time-refinement checks.")
+            verification = verify_candidate(
+                n=args["n"], viscosity=args["viscosity"], dt=args["dt"],
+                final_time=args["final_time"], initial_report=report,
+                output_dir=Path(args["output_dir"]).parent / "manual_verification",
+            )
+            self.log.emit(f"[VERIFY] {verification['status']}")
         self.log.emit(f"[REPORT] {report['artifacts']['markdown']}")
 
     def run(self) -> None:
@@ -627,7 +661,7 @@ class LabWindow(QMainWindow):
             self.results_table.setItem(row, col, QTableWidgetItem(str(value)))
         passes = sum(
             1 for r in range(self.results_table.rowCount())
-            if self.results_table.item(r, 5).text() == "PASS"
+            if self.results_table.item(r, 5).text() == "VERIFIED_NUMERICALLY"
         )
         self.metric_pass.value_label.setText(str(passes))
 
