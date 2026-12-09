@@ -96,13 +96,17 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, 
         )
     lines += [
         "", "## Screening and escalation", "",
-        "Candidates that fail the first-stage audit are recorded and the engine immediately "
-        "continues to the next planned configuration. Only candidates that pass every "
-        "screening check are marked PROMISING and sent to the deeper verification battery.",
+        (
+            "Candidates that fail the first-stage audit are recorded and the engine immediately "
+            "continues to the next planned configuration. Only candidates that pass every "
+            "screening check are marked PROMISING and sent to the deeper verification battery."
+        ),
         "A deeper-test PASS means NUMERICALLY_REPRODUCIBLE_LEAD, not a proof or a solution.",
         "", "## Limitations", "",
-        "The current implementation does not prove any Clay alternative, does not implement "
-        "forced cases C/D, and has no rigorous continuum error bounds.", "",
+        (
+            "The current implementation does not prove any Clay alternative, does not implement "
+            "forced cases C/D, and has no rigorous continuum error bounds."
+        ), "",
     ]
     (run_dir / "research_summary.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -162,8 +166,10 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         lines += [
             f"### Run {run.get('run_id', run_file.parent.name)}", "",
             f"- Generated UTC: {run.get('generated_utc', 'unknown')}",
-            f"- Candidates completed: {run.get('completed_count', 0)}/"
-            f"{run.get('candidate_count', 0)}", "",
+            (
+                f"- Candidates completed: {run.get('completed_count', 0)}/"
+                f"{run.get('candidate_count', 0)}"
+            ), "",
             "| Candidate | N | nu | dt | Screening | Deep verification | Final status |",
             "|---:|---:|---:|---:|---|---|---|",
         ]
@@ -193,8 +199,10 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                         audit = json.loads(audit_path.read_text(encoding="utf-8"))
                         summary = audit.get("summary", {})
                         lines += [
-                            f"- First-stage audit: {summary.get('numerical_status', 'UNKNOWN')} "
-                            f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks).",
+                            (
+                                f"- First-stage audit: {summary.get('numerical_status', 'UNKNOWN')} "
+                                f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
+                            ),
                             "", "| Audit check | Status | Value | Threshold |", "|---|---|---|---|",
                         ]
                         for check in audit.get("checks", []):
@@ -210,8 +218,11 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                         verification = json.loads(verify_path.read_text(encoding="utf-8"))
                         summary = verification.get("summary", {})
                         lines += [
-                            "", f"- Deep verification: {verification.get('status', 'UNKNOWN')} "
-                            f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks).",
+                            "",
+                            (
+                                f"- Deep verification: {verification.get('status', 'UNKNOWN')} "
+                                f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
+                            ),
                             "", "| Verification check | Status | Value | Threshold |",
                             "|---|---|---|---|",
                         ]
@@ -440,7 +451,7 @@ class ResearchEngine:
                     "status": status,
                     "report_dir": str(output_dir.relative_to(workspace_root())),
                 }
-            except Exception as exc:  # isolate candidate failure and preserve the sweep
+            except Exception as exc:  # noqa: BLE001 - isolate candidate failure and preserve the sweep
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
@@ -563,7 +574,7 @@ class ResearchEngine:
                 print(f"[REPORT] {out / 'audit_report.md'}")
                 self.completed = 1
                 self.state = "COMPLETED"
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - report task failure without crashing the console
                 self.state = "FAILED"
                 print(f"[FATAL] {type(exc).__name__}: {exc}")
             finally:
