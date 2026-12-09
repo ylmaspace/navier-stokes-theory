@@ -90,9 +90,11 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int, run_id:
             f"{item.get('verification_status', '—')} | {item['status']} |"
         )
     lines += [
-        "", "## Interpretation", "",
-        "A candidate is called numerically reproducible only after the configured finite checks. "
-        "This is not independent code validation, a rigorous error bound, or a proof.",
+        "", "## Screening and escalation", "",
+        "Candidates that fail the first-stage audit are recorded and the engine immediately "
+        "continues to the next planned configuration. Only candidates that pass every "
+        "screening check are marked PROMISING and sent to the deeper verification battery.",
+        "A deeper-test PASS means NUMERICALLY_REPRODUCIBLE_LEAD, not a proof or a solution.",
         "", "## Limitations", "",
         "The current implementation does not prove any Clay alternative, does not implement "
         "forced cases C/D, and has no rigorous continuum error bounds.", "",
@@ -101,51 +103,156 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int, run_id:
 
 
 def generate_millennium_dossier(root: Path | None = None) -> Path:
+    """Build a traceable dossier from every recorded experiment and verification."""
     root = root or workspace_root()
     research = root / RESEARCH_ROOT
-    runs = []
-    if research.exists():
-        for path in research.glob("**/research_summary.json"):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                runs.append((str(path.relative_to(root)), data.get("generated_utc", "unknown"),
-                             data.get("completed_count", 0)))
-            except (OSError, json.JSONDecodeError):
-                continue
+    run_files = sorted(research.glob("**/research_summary.json")) if research.exists() else []
     destination = root / DOSSIER_PATH
     destination.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# YLMA Space — Navier-Stokes Millennium Problem evidence dossier", "",
-        "> STATUS: NOT A PROOF — NOT READY TO SUBMIT AS A SOLUTION.", "",
-        "This is an internal index of computational evidence, not a mathematical proof.",
-        "", "## Current computational scope", "",
+        "# YLMA Space — Navier-Stokes research evidence dossier", "",
+        "> STATUS: COMPUTATIONAL RESEARCH DOSSIER — NOT A MATHEMATICAL PROOF.",
+        "> NOT READY TO SUBMIT AS A SOLUTION TO THE CLAY MILLENNIUM PROBLEM.", "",
+        "## Executive result", "",
+        "This package records finite numerical experiments, screening decisions, detailed",
+        "verification checks, configurations, and report locations. It does not claim that",
+        "the Millennium Problem has been solved. A numerical lead is not a theorem.", "",
+        "## Computational scope", "",
         "- 3D incompressible Navier-Stokes on a periodic box.",
-        "- Fourier pseudo-spectral discretization with 2/3 dealiasing.",
+        "- Fourier pseudo-spectral discretization with rectangular 2/3 dealiasing.",
         "- Classical explicit RK4 time integration.",
-        "- Unforced Taylor-Green initial data.",
-        "- Finite-resolution tests without rigorous continuum error bounds.",
-        "", "## Research runs", "",
+        "- Current baseline: unforced Taylor-Green initial data.",
+        "- Finite grids and finite time intervals; no rigorous continuum error bounds.",
+        "- Forced alternatives C/D are not implemented by this engine.", "",
+        "## Overall research summary", "",
     ]
-    lines.extend(
-        f"- {path}: {count} completed candidates; generated {date}."
-        for path, date, count in runs
-    ) if runs else lines.append("- No completed research runs indexed.")
+    total = 0
+    promising = 0
+    reproducible = 0
+    for run_file in run_files:
+        try:
+            run = json.loads(run_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        results = run.get("results", [])
+        total += len(results)
+        promising += sum(item.get("screening_decision") == "PROMISING" for item in results)
+        reproducible += sum(item.get("status") == "NUMERICALLY_REPRODUCIBLE_LEAD" for item in results)
     lines += [
-        "", "## What would be required for a genuine solution", "",
-        "1. A precise theorem matching one official problem alternative.",
-        "2. Complete hypotheses, definitions, and quantifiers.",
-        "3. A gap-free proof of every lemma and the main theorem.",
-        "4. Independent expert verification and an appropriate publication process.",
-        "", "## Safeguards", "",
-        "- A numerical PASS is not a proof of global regularity or blow-up.",
-        "- Finite-grid growth is not proof of continuum blow-up.",
-        "- Forced alternatives C/D are not implemented by this solver.",
-        "- Automatic submission is disabled; no prize eligibility or payment is promised.",
-        "", f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
+        f"- Research runs indexed: {len(run_files)}",
+        f"- Candidate experiments recorded: {total}",
+        f"- Candidates escalated to deeper verification: {promising}",
+        f"- Candidates passing the configured numerical verification battery: {reproducible}",
+        "- Mathematical solution status: NOT ESTABLISHED.", "",
+        "## Run-by-run record", "",
     ]
-    destination.write_text("\n".join(lines), encoding="utf-8")
+    if not run_files:
+        lines.append("- No research run summaries were found.")
+    for run_file in run_files:
+        try:
+            run = json.loads(run_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        lines += [
+            f"### Run {run.get('run_id', run_file.parent.name)}", "",
+            f"- Generated UTC: {run.get('generated_utc', 'unknown')}",
+            f"- Candidates completed: {run.get('completed_count', 0)}/"
+            f"{run.get('candidate_count', 0)}", "",
+            "| Candidate | N | nu | dt | Screening | Deep verification | Final status |",
+            "|---:|---:|---:|---:|---|---|---|",
+        ]
+        for item in run.get("results", []):
+            lines.append(
+                f"| {item.get('index', '?')} | {item.get('n', '—')} | "
+                f"{item.get('nu', '—')} | {item.get('dt', '—')} | "
+                f"{item.get('screening_decision', 'UNKNOWN')} | "
+                f"{item.get('verification_status', 'NOT_RUN')} | "
+                f"{item.get('status', 'UNKNOWN')} |"
+            )
+        lines.append("")
+        for item in run.get("results", []):
+            lines += [
+                f"#### Candidate {item.get('index', '?')}", "",
+                f"- Configuration: N={item.get('n')}, nu={item.get('nu')}, dt={item.get('dt')}",
+                f"- Screening: {item.get('screening_decision', 'UNKNOWN')}",
+                f"- Final status: {item.get('status', 'UNKNOWN')}",
+            ]
+            report_dir = item.get("report_dir")
+            if report_dir:
+                lines.append(f"- Artifact directory: `{report_dir}`")
+                audit_path = root / report_dir / "audit_report.json"
+                verify_path = root / report_dir / "verification_report.json"
+                if audit_path.exists():
+                    try:
+                        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+                        summary = audit.get("summary", {})
+                        lines += [
+                            f"- First-stage audit: {summary.get('numerical_status', 'UNKNOWN')} "
+                            f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks).",
+                            "", "| Audit check | Status | Value | Threshold |", "|---|---|---|---|",
+                        ]
+                        for check in audit.get("checks", []):
+                            lines.append(
+                                f"| {check.get('name')} | {check.get('status')} | "
+                                f"{json.dumps(check.get('value'), ensure_ascii=False)} | "
+                                f"{check.get('threshold', '')} |"
+                            )
+                    except (OSError, json.JSONDecodeError):
+                        lines.append("- Audit JSON could not be read.")
+                if verify_path.exists():
+                    try:
+                        verification = json.loads(verify_path.read_text(encoding="utf-8"))
+                        summary = verification.get("summary", {})
+                        lines += [
+                            "", f"- Deep verification: {verification.get('status', 'UNKNOWN')} "
+                            f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks).",
+                            "", "| Verification check | Status | Value | Threshold |",
+                            "|---|---|---|---|",
+                        ]
+                        for check in verification.get("checks", []):
+                            lines.append(
+                                f"| {check.get('name')} | {check.get('status')} | "
+                                f"{json.dumps(check.get('value'), ensure_ascii=False)} | "
+                                f"{check.get('threshold', '')} |"
+                            )
+                            if check.get("operation"):
+                                lines.append(f"  - Operation performed: {check['operation']}")
+                        if verification.get("operations"):
+                            lines += ["", "**Verification operations:**"]
+                            lines.extend("- " + operation for operation in verification["operations"])
+                        if verification.get("limitations"):
+                            lines += ["", "**Limitations:**"]
+                            lines.extend("- " + note for note in verification["limitations"])
+                    except (OSError, json.JSONDecodeError):
+                        lines.append("- Verification JSON could not be read.")
+            if item.get("error"):
+                lines.append(f"- Recorded error: {item['error']}")
+            lines.append("")
+    lines += [
+        "## How the research engine operates", "",
+        "1. It selects the next configuration from the finite, documented experiment plan.",
+        "2. It executes the first-stage audit and records every check and threshold.",
+        "3. If any screening check fails, the candidate is rejected and the engine advances.",
+        "4. If every screening check passes, the candidate is labelled PROMISING and escalated.",
+        "5. The deeper battery repeats fresh runs, refines the time step, and tracks finite-state,",
+        "   incompressibility, kinetic-energy and viscous-dissipation diagnostics at each step.",
+        "6. All reports are retained as Markdown and JSON for reproducibility and review.", "",
+        "## What would be required for a genuine Millennium solution", "",
+        "A genuine result must prove one exact official Clay alternative with a gap-free",
+        "mathematical argument covering the full continuum problem and all required hypotheses.",
+        "Finite computations, parameter searches, plots, and numerical stability tests cannot",
+        "establish global regularity or continuum blow-up. Any mathematical claim requires",
+        "independent expert scrutiny and the applicable publication and acceptance process.", "",
+        "## Submission and prize safeguards", "",
+        "- This software does not decide that the Millennium Problem is solved.",
+        "- This software does not submit claims to the Clay Mathematics Institute.",
+        "- No prize eligibility or payment is promised.",
+        "- This dossier is a research record, not a proof manuscript.", "",
+        f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
+    ]
+    destination.write_text("
+".join(lines), encoding="utf-8")
     return destination
-
 
 class ResearchEngine:
     def __init__(self) -> None:
@@ -271,15 +378,21 @@ class ResearchEngine:
                 )
                 audit_status = report["summary"]["numerical_status"]
                 verification = None
-                if audit_status == "PASS":
-                    print(f"[VERIFY] Candidato {index}: repetibilidad y refinamiento temporal...")
+                screening_decision = "PROMISING" if audit_status == "PASS" else "NOT_PROMISING"
+                if screening_decision == "PROMISING":
+                    print(
+                        f"[SCREEN PROMISING] Candidato {index}: "
+                        f"{report['summary']['checks_passed']}/{report['summary']['checks_total']} "
+                        "pruebas iniciales superadas."
+                    )
+                    print(f"[VERIFY] Candidato {index}: batería profunda de pruebas...")
                     verification = verify_candidate(
                         n=n, viscosity=nu, dt=dt, final_time=0.002,
                         initial_report=report, output_dir=output_dir,
                     )
                     verification_status = verification["status"]
                     status = (
-                        "NUMERICALLY_REPRODUCIBLE"
+                        "NUMERICALLY_REPRODUCIBLE_LEAD"
                         if verification_status == "NUMERICALLY_REPRODUCIBLE"
                         else "INCONCLUSIVE"
                     )
@@ -290,9 +403,14 @@ class ResearchEngine:
                     )
                 else:
                     verification_status = "NOT_RUN"
-                    status = "AUDIT_FAILED"
+                    status = "REJECTED_SCREENING"
+                    print(
+                        f"[SCREEN REJECTED] Candidato {index}: "
+                        "no supera todos los criterios; se continúa con el siguiente."
+                    )
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
+                    "screening_decision": screening_decision,
                     "checks_passed": report["summary"]["checks_passed"],
                     "checks_failed": report["summary"]["checks_failed"],
                     "checks_total": report["summary"]["checks_total"],
@@ -306,6 +424,7 @@ class ResearchEngine:
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
                     "initial_audit_status": "ERROR", "verification_status": "NOT_RUN",
+                    "screening_decision": "ERROR",
                     "status": "ERROR", "error": f"{type(exc).__name__}: {exc}",
                 }
                 print(f"[ERROR] Candidato {index}: {item['error']}")
@@ -323,11 +442,13 @@ class ResearchEngine:
         self._save_checkpoint(final_state)
         self.current = "—"
         self._heartbeat_stop.set()
-        passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE" for x in self.results)
+        passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
         print(f"[CHECKPOINT] Guardado: {workspace_root() / CHECKPOINT_PATH}")
         print(f"[SUMMARY] {len(self.results)}/{self.maximum} candidatos procesados.")
-        print(f"[SUMMARY] {passed} numéricamente reproducibles; el resto falló o es inconcluso.")
-        print("[LIMIT] Ningún resultado numérico constituye por sí mismo una prueba del milenio.")
+        escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
+        print(f"[SUMMARY] {escalated} candidatos prometedores enviados a verificación profunda.")
+        print(f"[SUMMARY] {passed} superaron la batería numérica configurada.")
+        print("[LIMIT] Un candidato reproducible es una pista numérica, NO una demostración matemática.")
 
     def _start_heartbeat(self) -> None:
         self._heartbeat_stop.set()
@@ -558,12 +679,3 @@ def main() -> None:
         if command.lower() in {"exit", "quit"}:
             if engine.active():
                 engine.stop()
-                print("[EXIT] Esperando a que termine el candidato actual...")
-                engine.thread.join()
-            print("[EXIT] YLMA Navier-Stokes Engine cerrado.")
-            return
-        dispatch(engine, command)
-
-
-if __name__ == "__main__":
-    main()
