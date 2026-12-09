@@ -62,30 +62,30 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
 
     checks = []
     field, initial, final, budget = _run_tg(n, viscosity, dt, final_time)
-    checks.append(_check("Discrete incompressibility", final.divergence_rms < 1e-10,
+    checks.append(_check("Incompresibilidad discreta", final.divergence_rms < 1e-10,
                          final.divergence_rms, "< 1e-10", "Divergence RMS for this finite-grid run."))
-    checks.append(_check("Finite velocity field", bool(np.all(np.isfinite(field))),
+    checks.append(_check("Campo de velocidad finito", bool(np.all(np.isfinite(field))),
                          bool(np.all(np.isfinite(field))), "all finite", "Detects NaN and infinity."))
-    checks.append(_check("Unforced energy is non-increasing",
+    checks.append(_check("La energía no aumenta sin forzamiento",
                          final.kinetic_energy <= initial.kinetic_energy + 1e-12,
                          final.kinetic_energy - initial.kinetic_energy,
                          "delta E <= 1e-12", "Necessary energy-behaviour check for this test case."))
     identity = abs(final.viscous_dissipation - 2 * viscosity * final.enstrophy) / max(
         final.viscous_dissipation, 1e-30)
-    checks.append(_check("Vorticity-gradient identity", identity < 1e-9, identity,
+    checks.append(_check("Identidad entre vorticidad y gradiente", identity < 1e-9, identity,
                          "relative residual < 1e-9",
                          "Periodic divergence-free identity: mean|grad u|^2 = mean|curl u|^2."))
-    checks.append(_check("Integrated energy budget", budget < 5e-3, budget,
+    checks.append(_check("Balance energético integrado", budget < 5e-3, budget,
                          "relative trapezoidal residual < 5e-3",
                          "Compares kinetic-energy loss with integrated viscous dissipation."))
 
     coarse = _shear_error(16, 1.0, 0.05, 0.2)
     fine = _shear_error(16, 1.0, 0.025, 0.2)
     ratio = coarse / max(fine, 1e-30)
-    checks.append(_check("RK4 fourth-order time refinement", 12 <= ratio <= 20, ratio,
+    checks.append(_check("Refinamiento temporal de cuarto orden RK4", 12 <= ratio <= 20, ratio,
                          "error ratio in [12,20], expected near 16",
                          "Exact decaying shear-flow regression with dt halved."))
-    checks.append(_check("Exact shear-flow agreement", fine < 1e-8, fine,
+    checks.append(_check("Concordancia con la solución exacta de cizalladura", fine < 1e-8, fine,
                          "relative L2 error < 1e-8",
                          "Compared with u=(exp(-nu*t) sin(y),0,0)."))
 
@@ -100,14 +100,14 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
                       max(np.linalg.norm(restricted), 1e-30))
         grid_differences.append({"resolutions": [low, high], "relative_l2_difference": error})
     grid_ok = all(item["relative_l2_difference"] < 1e-3 for item in grid_differences)
-    checks.append(_check("Nested-grid consistency (exploratory)", grid_ok, grid_differences,
+    checks.append(_check("Consistencia entre mallas anidadas (exploratoria)", grid_ok, grid_differences,
                          "each relative L2 difference < 1e-3",
                          "One short-time nested-grid comparison; not a convergence theorem."))
 
     passed = sum(c["status"] == "PASS" for c in checks)
     failed = len(checks) - passed
     report = {
-        "title": "Navier-Stokes Theory Lab — Audit",
+        "title": "YLMA Navier–Stokes Lab — Auditoría numérica",
         "generated_utc": datetime.now(UTC).isoformat(),
         "version": "0.2.0",
         "python": sys.version.split()[0],
@@ -148,27 +148,27 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     md_path = out / "audit_report.md"
     json_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     lines = ["# " + report["title"], "",
-             "- Generated UTC: " + report["generated_utc"],
-             "- Numerical status: " + report["summary"]["numerical_status"] +
+             "- Fecha de generación (UTC): " + report["generated_utc"],
+             "- Resultado numérico: " + report["summary"]["numerical_status"] +
              " (" + str(passed) + "/" + str(len(checks)) + " checks passed)",
-             "- Millennium Prize readiness: NOT ESTABLISHED", "",
-             "| Check | Status | Value | Threshold |", "|---|---|---|---|"]
+             "- Estado de resolución del problema del milenio: NO ESTABLECIDO", "",
+             "| Comprobación | Resultado | Valor | Criterio |", "|---|---|---|---|"]
     for item in checks:
-        lines.append("| " + item["name"] + " | " + item["status"] + " | " +
+        lines.append("| " + item["name"] + " | " + ("SUPERADA" if item["status"] == "PASS" else "FALLIDA") + " | " +
                      json.dumps(item["value"], ensure_ascii=False) + " | " + item["threshold"] + " |")
-    lines += ["", "## Clay alternatives", "",
+    lines += ["", "## Alternativas del problema del milenio", "",
               "- A — unforced whole-space global smoothness: NOT PROVEN",
               "- B — unforced periodic global smoothness: NOT PROVEN",
               "- C — forced whole-space breakdown: NOT IMPLEMENTED OR PROVEN",
               "- D — forced periodic breakdown: NOT IMPLEMENTED OR PROVEN", "",
               report["Clay_alternatives"]["reason"], "",
-              "## Prize-process conditions", "",
-              "- Qualifying publication: not assessed by this software.",
-              "- Two years after publication: not assessed by this software.",
-              "- General acceptance: not assessed by this software.",
-              "- CMI does not accept direct submissions.", "",
-              "## Interpretation", "", report["interpretation"], "",
-              "## Reproducibility", "",
+              "## Condiciones del proceso del premio", "",
+              "- Publicación válida: no evaluada por este programa.",
+              "- Plazo de dos años desde la publicación: no evaluado por este programa.",
+              "- Aceptación general: no evaluada por este programa.",
+              "- El CMI no acepta presentaciones directas.", "",
+              "## Interpretación", "", report["interpretation"], "",
+              "## Reproducibilidad", "",
               "- Python: " + report["python"], "- NumPy: " + report["numpy"],
               "- Platform: " + report["platform"],
               "- Configuration: " + json.dumps(report["configuration"], ensure_ascii=False), ""]
