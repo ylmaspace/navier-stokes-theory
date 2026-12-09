@@ -39,9 +39,13 @@ if it had not completed when the process stopped.
 
 ## Staged research and automatic verification
 
-The engine evaluates candidates sequentially from the finite 27-point experiment
-matrix (resolution, viscosity, and time-step combinations). `--max` selects how
-many of those configurations are included; it does not create an unbounded search.
+The engine evaluates candidates sequentially from a deterministic Halton low-discrepancy
+sequence. Resolution and time step are selected from documented practical sets; viscosity
+is sampled logarithmically over a continuous range. The stream is reproducible and is no
+longer capped at 27 combinations. `--max N` sets any positive finite experiment budget;
+`--until-stop` keeps generating candidates until `stop` or Ctrl+C. This is an expandable
+numerical parameter search, not an infinite source of mathematical conjectures. Resource
+limits, numerical stability, and the usefulness of the chosen parameter domain still matter.
 
 1. **Screen:** run the eight-check numerical audit for the current candidate.
 2. **Reject and continue:** if any screening check fails, record the result and move
@@ -55,17 +59,24 @@ many of those configurations are included; it does not create an unbounded searc
 5. **Record:** preserve the audit, verification JSON/Markdown, trajectory metrics,
    thresholds, operations, and overall status in the research dossier.
 
-The verification uses the same solver implementation, not a second independent
-solver. `NUMERICALLY_REPRODUCIBLE_LEAD` means only that this finite test battery
-passed. It is not a theorem, a continuum error bound, or a proof of a Clay alternative.
+The deeper battery now includes a separate reference implementation: centered
+finite differences, a discrete pressure projection, and Heun RK2. It is checked against
+a semi-discrete exact decaying-shear mode and also runs the Taylor-Green initial data.
+This is algorithmically independent from the Fourier pseudo-spectral/RK4 solver, but
+it is not independently certified CFD software and does not provide rigorous error
+bounds. `NUMERICALLY_REPRODUCIBLE_LEAD` means only that the configured finite tests
+passed. It is not a theorem or a proof of a Clay alternative.
 
 ## Scientific boundaries
 
-The current numerical engine covers the periodic, unforced Taylor-Green baseline.
-It does not implement forced alternatives C/D, rigorous continuum error bounds, or
-a proof of any Clay alternative. Finite numerical tests can falsify a computation
-or provide exploratory evidence; they cannot establish a theorem over all admissible
-initial data. The Millennium dossier is explicitly NOT A PROOF and NOT READY TO SUBMIT.
+The current numerical engine still covers the periodic, unforced Taylor-Green baseline.
+It does not implement forced alternatives C/D or rigorous continuum error bounds.
+The separate proof track in `proof/` records the exact Clay claim, formal proof
+obligations, Lean 4 kernel-build evidence, independent expert reviews, publication,
+and acceptance status. `python scripts/proof_gate.py` reports missing items. Its
+strongest status is `READY_FOR_EXTERNAL_EXPERT_REVIEW`; it can never declare the
+problem solved or certify prize eligibility. The dossier remains NOT A PROOF and
+NOT READY TO SUBMIT until an actual continuum proof exists and has been scrutinized.
 
 ## Windows build
 
