@@ -14,6 +14,13 @@ if ($LASTEXITCODE -ne 0) { throw "Project installation failed" }
 & $Python -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "Desktop dependencies installation failed" }
 
+& $Python -m ruff format src/navier_stokes/desktop.py run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Ruff formatting failed" }
+& $Python -m ruff check src tests
+if ($LASTEXITCODE -ne 0) { throw "Ruff checks failed" }
+& $Python -m pytest
+if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+
 $PyInstallerArgs = @(
     "--noconfirm", "--clean", "--onefile", "--windowed",
     "--name", "YLMA-NavierStokes-Lab",
