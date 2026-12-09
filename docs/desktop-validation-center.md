@@ -15,8 +15,9 @@ the research worker is running.
 
 | Command | Action |
 |---|---|
-| `NavierLab -init --max 12` | Start or resume a deterministic sweep |
-| `NavierLab -init --max 12 --fresh` | Start a new sweep and ignore an older checkpoint |
+| `NavierLab -init --max 500` | Start or resume any positive finite experiment budget |
+| `NavierLab -init --max 500 --fresh` | Start a new run and ignore an older checkpoint |
+| `NavierLab -init --until-stop` | Keep generating candidates until `stop` or Ctrl+C |
 | `run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002` | Run one audit and its deeper verification |
 | `run quality` | Run Ruff, Pytest, and compile checks from source |
 | `pause`, `resume`, `stop` | Control the active investigation |
@@ -29,8 +30,8 @@ the research worker is running.
 
 The engine writes an atomic checkpoint after every completed candidate to
 `reports/research/active_checkpoint.json`. A compatible unfinished run resumes
-automatically when the same `--max` is used. Use `--fresh` to deliberately start
-a separate run. A stop request is honoured after the current candidate has finished;
+automatically when the same finite budget or `--until-stop` mode is used. Use
+`--fresh` to deliberately start a separate run. A stop request is honoured after the current candidate has finished;
 Ctrl+C requests the same safe stop. Completed candidate reports are retained.
 
 The checkpoint is a progress-recovery mechanism, not a way to continue a partially
@@ -69,7 +70,9 @@ passed. It is not a theorem or a proof of a Clay alternative.
 
 ## Scientific boundaries
 
-The current numerical engine still covers the periodic, unforced Taylor-Green baseline.
+The current numerical engine still covers the periodic, unforced Taylor-Green baseline. The
+Halton explorer varies resolution, viscosity and time-step settings; it does not yet explore
+every admissible initial condition or all forcing classes.
 It does not implement forced alternatives C/D or rigorous continuum error bounds.
 The separate proof track in `proof/` records the exact Clay claim, formal proof
 obligations, Lean 4 kernel-build evidence, independent expert reviews, publication,
