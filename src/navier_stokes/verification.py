@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -49,7 +50,7 @@ def _integrate_taylor_green(
         "all_states_finite": finite and len(energy_values) == steps + 1,
         "maximum_divergence_rms": max(divergence_values),
         "maximum_energy_increase": max(
-            (right - left for left, right in zip(energy_values, energy_values[1:])),
+            (right - left for left, right in pairwise(energy_values)),
             default=0.0,
         ),
         "maximum_dissipation_identity_residual": max(dissipation_residuals, default=0.0),
@@ -238,10 +239,17 @@ def _write_report(out: Path, result: dict) -> None:
     ]
     if "configuration" in result:
         lines.append(f"- Configuration: `{json.dumps(result['configuration'], ensure_ascii=False)}`")
-    lines += ["", "## General result", "",
-              f"- Checks passed: {result.get('summary', {}).get('checks_passed', 0)}/"
-              f"{result.get('summary', {}).get('checks_total', 0)}", "",
-              "| Check | Status | Value | Threshold |", "|---|---|---|---|"]
+    checks_passed = result.get("summary", {}).get("checks_passed", 0)
+    checks_total = result.get("summary", {}).get("checks_total", 0)
+    lines += [
+        "",
+        "## General result",
+        "",
+        f"- Checks passed: {checks_passed}/{checks_total}",
+        "",
+        "| Check | Status | Value | Threshold |",
+        "|---|---|---|---|",
+    ]
     for check in result.get("checks", []):
         lines.append(
             "| " + check["name"] + " | " + check["status"] + " | "
