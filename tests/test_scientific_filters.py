@@ -140,3 +140,19 @@ def test_24_aggregate_never_promotes_inconclusive():
 def test_25_invalid_spectral_energy_is_rejected():
     with pytest.raises(ValueError):
         aliasing_tail_fraction(np.full((4, 4, 4), np.nan))
+
+
+def test_26_heun_rk2_observed_order_is_two():
+    def heun_decay_error(step):
+        steps = round(1.0 / step)
+        value = 1.0
+        for _ in range(steps):
+            first = -value
+            stage = value + step * first
+            second = -stage
+            value += 0.5 * step * (first + second)
+        return abs(value - np.exp(-1.0))
+
+    coarse = heun_decay_error(0.1)
+    fine = heun_decay_error(0.05)
+    assert observed_order([coarse, fine]) == pytest.approx(2.0, abs=0.1)
