@@ -7,10 +7,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import shlex
-import shutil
 import subprocess
 import sys
 import threading
@@ -28,7 +26,6 @@ REPORT_ROOT = Path("reports")
 RESEARCH_ROOT = REPORT_ROOT / "research"
 CHECKPOINT_PATH = RESEARCH_ROOT / "active_checkpoint.json"
 DOSSIER_PATH = REPORT_ROOT / "millennium_prize_dossier.md"
-STATS_INTERVAL = 5.0
 
 
 def workspace_root() -> Path:
@@ -166,6 +163,8 @@ class ResearchEngine:
         self.run_id = ""
         self.run_dir: Path | None = None
         self.mode = ""
+        self._heartbeat_stop = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
 
     def active(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
@@ -217,6 +216,7 @@ class ResearchEngine:
         self.state = "RUNNING"
         self._save_checkpoint("RUNNING")
         self.thread = threading.Thread(target=self._sweep, daemon=True, name="NavierLabResearch")
+        self._start_heartbeat()
         self.thread.start()
 
     def _save_checkpoint(self, state: str) -> None:
@@ -262,8 +262,7 @@ class ResearchEngine:
                 continue
             if not self._wait_boundary():
                 break
-            self.current = f"N={n}, nu={nu:g}, dt={dt:g}"
-            self._emit_stats_start(index)
+            self.current = f"{index}/{self.maximum} | N={n}, nu={nu:g}, dt={dt:g}"
             print(f"[SIM] [{index}/{self.maximum}] {self.current} | T=0.002")
             output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
@@ -323,14 +322,40 @@ class ResearchEngine:
         self.state = final_state
         self._save_checkpoint(final_state)
         self.current = "—"
+        self._heartbeat_stop.set()
         passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE" for x in self.results)
         print(f"[CHECKPOINT] Guardado: {workspace_root() / CHECKPOINT_PATH}")
         print(f"[SUMMARY] {len(self.results)}/{self.maximum} candidatos procesados.")
         print(f"[SUMMARY] {passed} numéricamente reproducibles; el resto falló o es inconcluso.")
         print("[LIMIT] Ningún resultado numérico constituye por sí mismo una prueba del milenio.")
 
-    def _emit_stats_start(self, index: int) -> None:
-        self.current = f"{index}/{self.maximum}"
+    def _start_heartbeat(self) -> None:
+        self._heartbeat_stop.set()
+        if self._heartbeat_thread and self._heartbeat_thread.is_alive():
+            self._heartbeat_thread.join(timeout=1.0)
+        self._heartbeat_stop.clear()
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat, daemon=True, name="NavierLabStatistics"
+        )
+        self._heartbeat_thread.start()
+
+    def _heartbeat(self) -> None:
+        while not self._heartbeat_stop.wait(5.0):
+            if not self.active():
+                return
+            with self.lock:
+                elapsed = max(0.0, time.monotonic() - self.started)
+                count = self.completed
+                maximum = self.maximum
+                current = self.current
+                state = self.state
+                rate = count / elapsed * 60.0 if elapsed else 0.0
+            print(
+                f"[ESTADISTICAS] {rate:.2f} candidatos/min | "
+                f"Completados: {count}/{maximum} | "
+                f"En curso: {current} | Estado: {state} | "
+                f"Tiempo: {elapsed:.0f}s"
+            )
 
     def pause(self) -> None:
         if not self.active():
@@ -360,6 +385,12 @@ class ResearchEngine:
             return
         self.mode = "audit"
         self.state = "RUNNING"
+        self.started = time.monotonic()
+        self.maximum = 1
+        self.completed = 0
+        self.current = "Single audit + verification"
+        self.stop_event.clear()
+        self.pause_event.set()
         def task() -> None:
             try:
                 out = workspace_root() / REPORT_ROOT / "manual_audit"
@@ -378,11 +409,15 @@ class ResearchEngine:
                     )
                     print(f"[VERIFY] {result['status']}")
                 print(f"[REPORT] {out / 'audit_report.md'}")
+                self.completed = 1
                 self.state = "COMPLETED"
             except Exception as exc:
                 self.state = "FAILED"
                 print(f"[FATAL] {type(exc).__name__}: {exc}")
+            finally:
+                self._heartbeat_stop.set()
         self.thread = threading.Thread(target=task, daemon=True, name="NavierLabAudit")
+        self._start_heartbeat()
         self.thread.start()
 
     def reports(self) -> None:
