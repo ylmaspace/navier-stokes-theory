@@ -15,9 +15,23 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
-    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
-    QTabWidget, QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QTabWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .audit import run_audit
@@ -82,13 +96,20 @@ def write_sweep_summary(run_dir: Path, results: list[dict]) -> None:
         )
     lines += [
         "", "## Interpretation", "",
-        "The experiment matrix is a reproducible sample of finite configurations. "
-        "Pass/fail checks are validation gates, not an optimization objective. "
-        "A tie or a PASS does not identify a mathematically optimal parameter set.", "",
-        "## Limitations", "",
-        "These runs cannot establish global regularity, uniqueness, or blow-up. "
-        "The current solver does not implement forced alternatives C/D and supplies "
-        "no rigorous continuum error bounds.", "",
+        (
+            "The experiment matrix is a reproducible sample of finite configurations. "
+            "Pass/fail checks are validation gates, not an optimization objective. "
+            "A tie or a PASS does not identify a mathematically optimal parameter set."
+        ),
+        "",
+        "## Limitations",
+        "",
+        (
+            "These runs cannot establish global regularity, uniqueness, or blow-up. "
+            "The current solver does not implement forced alternatives C/D and supplies "
+            "no rigorous continuum error bounds."
+        ),
+        "",
     ]
     md_path = run_dir / "research_summary.md"
     md_tmp = md_path.with_suffix(".md.tmp")
@@ -114,12 +135,19 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
     lines = [
         "# YLMA Space — Navier-Stokes Millennium Problem evidence dossier", "",
         "> STATUS: NOT A PROOF — NOT READY TO SUBMIT AS A SOLUTION.", "",
-        "This is an internal evidence index. It does not claim to solve the Navier-Stokes "
-        "Millennium Problem and must not be represented as a proof.", "",
-        "## 1. Mathematical claim", "",
-        "No theorem establishing any of the four Clay alternatives is certified by this software. "
-        "Any future claim must state its domain, initial data, forcing assumptions, regularity "
-        "class, and quantifiers precisely.", "",
+        (
+            "This is an internal evidence index. It does not claim to solve the Navier-Stokes "
+            "Millennium Problem and must not be represented as a proof."
+        ),
+        "",
+        "## 1. Mathematical claim",
+        "",
+        (
+            "No theorem establishing any of the four Clay alternatives is certified by this software. "
+            "Any future claim must state its domain, initial data, forcing assumptions, regularity "
+            "class, and quantifiers precisely."
+        ),
+        "",
         "## 2. Current computational scope", "",
         "- 3D incompressible Navier-Stokes on a periodic box.",
         "- Fourier pseudo-spectral spatial discretization with rectangular 2/3 dealiasing.",
@@ -145,10 +173,13 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         "- Finite-grid growth is not proof of continuum blow-up.",
         "- PASS means only that configured finite numerical checks passed.", "",
         "## 6. Review and submission gate", "",
-        "**Automatic submission is disabled.** This dossier is an internal research artifact. "
-        "It must not be sent as a claimed solution or prize application. Any future proof requires "
-        "independent expert review and compliance with the official prize process. No prize award "
-        "or payment is guaranteed.", "",
+        (
+            "**Automatic submission is disabled.** This dossier is an internal research artifact. "
+            "It must not be sent as a claimed solution or prize application. Any future proof requires "
+            "independent expert review and compliance with the official prize process. No prize award "
+            "or payment is guaranteed."
+        ),
+        "",
         f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
     ]
     destination.write_text("\n".join(lines), encoding="utf-8")
@@ -262,7 +293,7 @@ class ResearchWorker(QThread):
                     "status": summary["numerical_status"],
                     "report_dir": str(output_dir.relative_to(workspace_root())),
                 }
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate a failed candidate and keep the sweep auditable
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
@@ -309,7 +340,7 @@ class ResearchWorker(QThread):
             elif self.mode == "audit":
                 self.run_single_audit()
             self.state.emit("STOPPED" if self._stop.is_set() else "COMPLETED")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - prevent an uncaught exception escaping the worker thread
             self.log.emit(f"[FATAL] {type(exc).__name__}: {exc}")
             self.state.emit("FAILED")
 
