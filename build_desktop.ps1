@@ -14,11 +14,13 @@ if ($LASTEXITCODE -ne 0) { throw "Project installation failed" }
 & $Python -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "Desktop dependencies installation failed" }
 
-& $Python -m ruff format src/navier_stokes/desktop.py run_desktop.py
-if ($LASTEXITCODE -ne 0) { throw "Ruff formatting failed" }
-& $Python -m ruff check src tests
+& $Python -m ruff format --check src tests run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Ruff formatting check failed" }
+& $Python -m ruff check src tests run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Ruff checks failed" }
-& $Python -m pytest
+& $Python -m compileall -q src tests run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Python compilation failed" }
+& $Python -m pytest -q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
 $PyInstallerArgs = @(
