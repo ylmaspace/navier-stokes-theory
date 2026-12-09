@@ -3,6 +3,7 @@
 Research/teaching implementation. It is not validated production CFD software
 and cannot prove a theorem about the continuum Navier-Stokes equations.
 """
+
 from __future__ import annotations
 
 import math
@@ -72,20 +73,12 @@ class SpectralNavierStokes3D:
         self.inv_k2[nonzero] = 1.0 / self.k2[nonzero]
 
         cutoff = self.n // 3
-        self.dealias = (
-            (np.abs(mx) <= cutoff)
-            & (np.abs(my) <= cutoff)
-            & (np.abs(mz) <= cutoff)
-        )
+        self.dealias = (np.abs(mx) <= cutoff) & (np.abs(my) <= cutoff) & (np.abs(mz) <= cutoff)
         self.velocity_hat: ComplexArray | None = None
 
     def _project(self, velocity_hat: ComplexArray) -> ComplexArray:
         """Apply the Fourier-space Leray projection."""
-        dot = (
-            self.kx * velocity_hat[0]
-            + self.ky * velocity_hat[1]
-            + self.kz * velocity_hat[2]
-        )
+        dot = self.kx * velocity_hat[0] + self.ky * velocity_hat[1] + self.kz * velocity_hat[2]
         projected = velocity_hat.copy()
         projected[0] -= self.kx * dot * self.inv_k2
         projected[1] -= self.ky * dot * self.inv_k2
@@ -118,9 +111,7 @@ class SpectralNavierStokes3D:
             raise ValueError("velocity must be real-valued")
         if not np.issubdtype(array.dtype, np.number) or not np.all(np.isfinite(array)):
             raise ValueError("velocity must contain only finite real numbers")
-        self.velocity_hat = np.fft.fftn(
-            np.asarray(array, dtype=np.float64), axes=(1, 2, 3)
-        )
+        self.velocity_hat = np.fft.fftn(np.asarray(array, dtype=np.float64), axes=(1, 2, 3))
         self.velocity_hat = self._project(self.velocity_hat)
         self.velocity_hat *= self.dealias[None, :, :, :]
 
@@ -148,14 +139,11 @@ class SpectralNavierStokes3D:
         u = self.velocity()
         # L1 speed gives a conservative multidimensional advective rate.
         advective_rate = float(np.max(np.sum(np.abs(u), axis=0))) / self.dx
-        advective_limit = (
-            float("inf") if advective_rate == 0.0 else cfl_target / advective_rate
-        )
+        advective_limit = float("inf") if advective_rate == 0.0 else cfl_target / advective_rate
         # RK4's negative-real-axis stability interval ends near -2.7853.
         max_k2 = float(np.max(self.k2[self.dealias]))
         diffusive_limit = (
-            float("inf") if max_k2 == 0.0
-            else safety * 2.785293563 / (self.nu * max_k2)
+            float("inf") if max_k2 == 0.0 else safety * 2.785293563 / (self.nu * max_k2)
         )
         return min(dt_max, advective_limit, diffusive_limit)
 
@@ -192,11 +180,7 @@ class SpectralNavierStokes3D:
         enstrophy = 0.5 * float(np.mean(omega_sq))
         max_vorticity = float(np.sqrt(np.max(omega_sq)))
 
-        divergence_hat = (
-            1j * self.kx * uhat[0]
-            + 1j * self.ky * uhat[1]
-            + 1j * self.kz * uhat[2]
-        )
+        divergence_hat = 1j * self.kx * uhat[0] + 1j * self.ky * uhat[1] + 1j * self.kz * uhat[2]
         divergence = np.fft.ifftn(divergence_hat).real
         divergence_rms = float(np.sqrt(np.mean(divergence**2)))
         # CFL uses max_x (|u_1|+|u_2|+|u_3|) dt / dx.

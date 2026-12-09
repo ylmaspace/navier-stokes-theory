@@ -11,12 +11,20 @@ from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run a 3D periodic Navier-Stokes experiment.")
-    parser.add_argument("--n", type=int, default=16, help="even grid size per dimension (default: 16)")
-    parser.add_argument("--nu", type=float, default=0.01, help="kinematic viscosity (default: 0.01)")
+    parser.add_argument(
+        "--n", type=int, default=16, help="even grid size per dimension (default: 16)"
+    )
+    parser.add_argument(
+        "--nu", type=float, default=0.01, help="kinematic viscosity (default: 0.01)"
+    )
     parser.add_argument("--dt", type=float, default=0.001, help="fixed time step (default: 0.001)")
-    parser.add_argument("--adaptive-cfl", type=float, default=None, help="enable adaptive dt at this target CFL")
+    parser.add_argument(
+        "--adaptive-cfl", type=float, default=None, help="enable adaptive dt at this target CFL"
+    )
     parser.add_argument("--dt-max", type=float, default=None, help="maximum adaptive time step")
-    parser.add_argument("--steps", type=int, default=100, help="number of time steps (default: 100)")
+    parser.add_argument(
+        "--steps", type=int, default=100, help="number of time steps (default: 100)"
+    )
     parser.add_argument("--output", type=Path, default=Path("results/taylor_green.csv"))
     parser.add_argument("--report-every", type=int, default=10)
     return parser
@@ -36,15 +44,22 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
     fields = [
-        "step", "time", "kinetic_energy", "enstrophy",
-        "max_vorticity", "divergence_rms", "cfl", "viscous_dissipation",
+        "step",
+        "time",
+        "kinetic_energy",
+        "enstrophy",
+        "max_vorticity",
+        "divergence_rms",
+        "cfl",
+        "viscous_dissipation",
     ]
     with args.output.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         first_dt = (
             solver.suggest_dt(args.adaptive_cfl, dt_max=args.dt_max or args.dt)
-            if args.adaptive_cfl is not None else args.dt
+            if args.adaptive_cfl is not None
+            else args.dt
         )
         initial = solver.diagnostics(0.0, first_dt)
         writer.writerow({"step": 0, **initial.__dict__})
@@ -57,7 +72,8 @@ def main() -> None:
         for step in range(1, args.steps + 1):
             dt_step = (
                 solver.suggest_dt(args.adaptive_cfl, dt_max=args.dt_max or args.dt)
-                if args.adaptive_cfl is not None else args.dt
+                if args.adaptive_cfl is not None
+                else args.dt
             )
             solver.step(dt_step)
             current_time += dt_step
