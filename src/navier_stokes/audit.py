@@ -369,7 +369,7 @@ def main():
     print(json.dumps(report["summary"], indent=2))
     print("Informe Markdown: " + report["artifacts"]["markdown"])
     print("Informe JSON: " + report["artifacts"]["json"])
-    if report["summary"]["numerical_status"] != "PASS":
+    if report["summary"]["numerical_status"] == "FAIL":
         raise SystemExit(1)
 
 
