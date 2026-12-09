@@ -306,6 +306,9 @@ def verify_candidate(
             "finite_difference_shear_final_relative_error": _relative_difference(
                 fd_shear, fd_shear_exact
             ),
+            "spectral_vs_finite_difference_taylor_green_relative_difference": (
+                _relative_difference(first, fd_tg)
+            ),
         },
         "limitations": [
             "The reference solver is an independent discretization and integrator, but is not independently certified CFD software.",
