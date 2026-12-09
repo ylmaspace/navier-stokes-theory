@@ -7,34 +7,23 @@ if (!(Test-Path $Python)) {
 
 & $Python -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed" }
-
-& $Python -m pip install -e .
+& $Python -m pip install -e ".[dev]"
 if ($LASTEXITCODE -ne 0) { throw "Project installation failed" }
-
 & $Python -m pip install -r requirements-desktop.txt
-if ($LASTEXITCODE -ne 0) { throw "Desktop dependencies installation failed" }
+if ($LASTEXITCODE -ne 0) { throw "Engine dependencies installation failed" }
 
-& $Python -m ruff format src tests run_desktop.py
+& $Python -m ruff format src tests scripts run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Ruff formatting failed" }
-& $Python -m ruff format --check src tests run_desktop.py
-if ($LASTEXITCODE -ne 0) { throw "Ruff formatting verification failed" }
-& $Python -m ruff check src tests
+& $Python -m ruff format --check src tests scripts run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Ruff format verification failed" }
+& $Python -m ruff check src tests scripts
 if ($LASTEXITCODE -ne 0) { throw "Ruff checks failed" }
-& $Python -m compileall -q src tests run_desktop.py
+& $Python -m compileall -q src tests scripts run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Python compilation failed" }
 & $Python -m pytest -q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
 
-$PyInstallerArgs = @(
-    "--noconfirm", "--clean", "--onefile", "--windowed",
-    "--name", "YLMA-NavierStokes-Lab",
-    "--paths", "src",
-    "--collect-all", "PySide6",
-    "--collect-all", "numpy",
-    "--collect-submodules", "navier_stokes",
-    "run_desktop.py"
-)
-& $Python -m PyInstaller @PyInstallerArgs
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
+& $Python -m PyInstaller --noconfirm --clean --onefile --console --name YLMA-NavierStokes-Engine --paths src --collect-all numpy --collect-submodules navier_stokes run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Console executable build failed" }
 
-Write-Host "Executable created: dist\YLMA-NavierStokes-Lab.exe" -ForegroundColor Green
+Write-Host "Console engine created: dist\YLMA-NavierStokes-Engine.exe" -ForegroundColor Green
