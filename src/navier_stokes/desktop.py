@@ -80,12 +80,13 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int, run_id:
         f"- Completed: {len(ordered)}/{maximum}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
-        "| Candidate | N | nu | dt | Audit | Verification | Status |",
-        "|---:|---:|---:|---:|---|---|---|",
+        "| Candidate | N | nu | dt | Screening | Audit | Verification | Status |",
+        "|---:|---:|---:|---:|---|---|---|---|",
     ]
     for item in ordered:
         lines.append(
             f"| {item['index']} | {item['n']} | {item['nu']} | {item['dt']} | "
+            f"{item.get('screening_decision', 'UNKNOWN')} | "
             f"{item.get('initial_audit_status', '—')} | "
             f"{item.get('verification_status', '—')} | {item['status']} |"
         )
@@ -558,124 +559,3 @@ class ResearchEngine:
             return
         print(f"[REPORTS] {len(files)} informes Markdown:")
         for path in files[:30]:
-            print(f"  {path.relative_to(workspace_root())}")
-
-    def quality(self) -> bool:
-        if getattr(sys, "frozen", False):
-            print("[SKIP] Ruff/Pytest/Git requieren un checkout del código fuente.")
-            return True
-        checks = [
-            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests"]),
-            ("Pytest", [sys.executable, "-m", "pytest", "-q"]),
-            ("Compile", [sys.executable, "-m", "compileall", "-q", "src", "tests"]),
-        ]
-        for label, command in checks:
-            print(f"[TEST] {label}...")
-            result = subprocess.run(command, cwd=Path(__file__).resolve().parents[2], check=False)
-            print(f"[{'PASS' if result.returncode == 0 else 'FAIL'}] {label}")
-            if result.returncode:
-                return False
-        return True
-
-
-def help_text() -> None:
-    print("""
-COMANDOS DEL MOTOR
-  NavierLab -init --max 12 [--fresh]    Iniciar/reanudar barrido (1..27 candidatos)
-  run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002
-  run quality                            Ejecutar Ruff, Pytest y compilación
-  pause | resume | stop                  Controlar investigación activa
-  status                                 Mostrar estado y rendimiento
-  reports                                Listar informes Markdown
-  report dossier                         Generar dossier del problema del milenio
-  clear                                  Limpiar consola
-  help                                   Mostrar ayuda
-  exit                                   Salir (checkpoint conservado)
-
---max es el número de configuraciones de prueba, no resolución ni garantía de solución.
-Ctrl+C solicita una parada segura. La pausa se aplica al terminar el candidato actual.
-""")
-
-
-def dispatch(engine: ResearchEngine, command: str) -> bool:
-    try:
-        parts = shlex.split(command)
-    except ValueError as exc:
-        print(f"[COMMAND ERROR] {exc}")
-        return True
-    if not parts:
-        return True
-    verb = parts[0].lower()
-    if verb in {"help", "?"}:
-        help_text()
-    elif verb == "clear":
-        os.system("cls" if os.name == "nt" else "clear")
-    elif verb == "status":
-        engine.status()
-    elif verb == "pause":
-        engine.pause()
-    elif verb == "resume":
-        engine.resume()
-    elif verb == "stop":
-        engine.stop()
-    elif verb == "reports":
-        engine.reports()
-    elif verb == "report" and len(parts) == 2 and parts[1].lower() == "dossier":
-        print(f"[DOSSIER] Generado: {generate_millennium_dossier()}")
-    elif verb == "navierlab":
-        parser = argparse.ArgumentParser(prog="NavierLab", add_help=False)
-        parser.add_argument("-init", action="store_true")
-        parser.add_argument("--max", type=int, default=12)
-        parser.add_argument("--fresh", action="store_true")
-        try:
-            args, unknown = parser.parse_known_args(parts[1:])
-            if unknown:
-                raise ValueError(f"Opciones desconocidas: {' '.join(unknown)}")
-            if not args.init:
-                raise ValueError("Sintaxis: NavierLab -init --max 12 [--fresh]")
-            if not 1 <= args.max <= 27:
-                raise ValueError("--max debe estar entre 1 y 27.")
-            engine.start_sweep(args.max, resume=not args.fresh, fresh=args.fresh)
-        except (ValueError, SystemExit) as exc:
-            print(f"[COMMAND ERROR] {exc}")
-    elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "quality":
-        if engine.active():
-            print("[BUSY] Hay una investigación activa.")
-        elif not engine.quality():
-            print("[FAIL] Quality gate falló; no se inicia ningún barrido.")
-    elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "audit":
-        parser = argparse.ArgumentParser(prog="run audit", add_help=False)
-        parser.add_argument("--n", type=int, default=8)
-        parser.add_argument("--nu", type=float, default=0.01)
-        parser.add_argument("--dt", type=float, default=0.0005)
-        parser.add_argument("--final-time", type=float, default=0.002)
-        try:
-            args, unknown = parser.parse_known_args(parts[2:])
-            if unknown:
-                raise ValueError(f"Argumentos desconocidos: {' '.join(unknown)}")
-            engine.start_audit(args)
-        except (ValueError, SystemExit) as exc:
-            print(f"[COMMAND ERROR] {exc}")
-    else:
-        print(f"[COMMAND ERROR] Comando desconocido: {parts[0]}. Escribe help.")
-    return True
-
-
-def main() -> None:
-    print_banner()
-    engine = ResearchEngine()
-    while True:
-        try:
-            command = input("PS YLMA> ").strip()
-        except EOFError:
-            command = "exit"
-        except KeyboardInterrupt:
-            print("\n[CTRL+C] Solicitando parada segura...")
-            engine.stop()
-            if engine.thread:
-                engine.thread.join()
-            print("[EXIT] Checkpoint conservado.")
-            return
-        if command.lower() in {"exit", "quit"}:
-            if engine.active():
-                engine.stop()
