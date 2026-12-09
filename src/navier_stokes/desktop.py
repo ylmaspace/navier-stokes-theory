@@ -50,9 +50,10 @@ def print_banner() -> None:
     print("=" * 62)
     print("  YLMA Space - Navier-Stokes Research Engine [v1]")
     print("=" * 62)
-    print("[INFO] Motor: Fourier pseudo-spectral 3D / RK4")
-    print("[INFO] Modelo actual: periódico, no forzado, Taylor-Green")
-    print("[INFO] Verificación automática: repetibilidad + dt/dt2/dt4")
+    print("[INFO] Solver principal: Fourier pseudo-spectral 3D / RK4")
+    print("[INFO] Referencia independiente: diferencias finitas 3D / Heun RK2")
+    print("[INFO] Modelo inicial: periódico, no forzado, Taylor-Green")
+    print("[INFO] Exploración: secuencia Halton reproducible + presupuesto ampliable")
     print(f"[INFO] Carpeta de trabajo: {workspace_root()}")
     print(f"[INFO] Checkpoint: {workspace_root() / CHECKPOINT_PATH}")
     print("[INFO] Ctrl+C solicita parada segura; el progreso se conserva.")
@@ -79,6 +80,8 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, 
         f"- Generated UTC: {payload['generated_utc']}",
         f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
+        "- Search: deterministic Halton stream; viscosity sampled logarithmically.",
+        f"- Candidate budget: {maximum if maximum is not None else 'until stopped'}.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
         "| Candidate | N | nu | dt | Screening | Audit | Verification | Status |",
         "|---:|---:|---:|---:|---|---|---|---|",
@@ -120,8 +123,8 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         "the Millennium Problem has been solved. A numerical lead is not a theorem.", "",
         "## Computational scope", "",
         "- 3D incompressible Navier-Stokes on a periodic box.",
-        "- Fourier pseudo-spectral discretization with rectangular 2/3 dealiasing.",
-        "- Classical explicit RK4 time integration.",
+        "- Primary solver: Fourier pseudo-spectral, rectangular 2/3 dealiasing, RK4.",
+        "- Independent reference: centered finite differences, discrete pressure projection, Heun RK2.",
         "- Current baseline: unforced Taylor-Green initial data.",
         "- Finite grids and finite time intervals; no rigorous continuum error bounds.",
         "- Forced alternatives C/D are not implemented by this engine.", "",
