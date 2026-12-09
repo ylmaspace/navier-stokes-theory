@@ -1,5 +1,26 @@
 # Navier–Stokes Theory Lab
 
+## Ejecutar el motor de investigación de YLMA
+
+En Windows, prepara el entorno una sola vez:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+```
+
+Después inicia el laboratorio:
+
+```powershell
+.\.venv\Scripts\python.exe run_desktop.py
+```
+
+Al abrirse, solo tendrás que elegir entre **1 y 11 investigaciones** o **MAX** para mantenerlo funcionando hasta detenerlo. No necesitas escribir comandos para arrancar. Si una investigación supera todas las comprobaciones configuradas, su informe se abrirá automáticamente en el Bloc de notas.
+
+Teclas durante la ejecución: **P** pausar, **R** reanudar, **D** detener y guardar, **E** ver el estado, **I** abrir los informes, **Q** salir de forma segura.
+
+
 **Status:** research software in development — not a proof of the Navier–Stokes Millennium Problem.
 
 This repository is a CPU-first, reproducible computational laboratory for exploring the 3D incompressible Navier–Stokes equations, testing numerical methods, and auditing candidate evidence for possible loss of regularity.
