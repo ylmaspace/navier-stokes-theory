@@ -47,6 +47,24 @@ def atomic_json(path: Path, payload: dict) -> None:
     temporary.replace(path)
 
 
+
+
+def open_report_in_notepad(report_path: Path) -> None:
+    """Open a successful candidate report in Windows Notepad."""
+    if not report_path.is_file():
+        print(f"[AVISO] No se encontró el informe: {report_path}")
+        return
+    try:
+        if os.name == "nt":
+            os.startfile(str(report_path))
+            print(f"[INFORME DESTACADO] Abierto en el Bloc de notas: {report_path}")
+        else:
+            print(f"[INFORME DESTACADO] Informe guardado en: {report_path}")
+    except OSError as exc:
+        print(f"[AVISO] No se pudo abrir el informe automáticamente: {exc}")
+        print(f"[INFORME] {report_path}")
+
+
 def print_banner() -> None:
     print("=" * 62)
     print("  YLMA SPACE — LABORATORIO NAVIER–STOKES [v2]")
@@ -465,9 +483,12 @@ class ResearchEngine:
             self.completed = len(self.results)
             self._save_checkpoint("RUNNING")
             print(
-                f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | Audit: {item['initial_audit_status']} | "
+                f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | "
+                f"Auditoría: {item['initial_audit_status']} | "
                 f"Verificación: {item['verification_status']} | Estado: {item['status']}"
             )
+            if item["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD":
+                open_report_in_notepad(output_dir / "verification_report.md")
             if self.stop_event.is_set():
                 break
         final_state = "STOPPED" if self.stop_event.is_set() else "COMPLETED"
