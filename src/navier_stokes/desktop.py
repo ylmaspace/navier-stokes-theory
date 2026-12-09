@@ -26,6 +26,7 @@ REPORT_ROOT = Path("reports")
 RESEARCH_ROOT = REPORT_ROOT / "research"
 CHECKPOINT_PATH = RESEARCH_ROOT / "active_checkpoint.json"
 DOSSIER_PATH = REPORT_ROOT / "millennium_prize_dossier.md"
+PLAN_VERSION = "halton-parameter-stream-v1"
 
 
 def workspace_root() -> Path:
@@ -304,7 +305,11 @@ class ResearchEngine:
         if resume and not fresh and checkpoint.exists():
             try:
                 candidate = json.loads(checkpoint.read_text(encoding="utf-8"))
-                if candidate.get("maximum") == maximum and candidate.get("state") != "COMPLETED":
+                if (
+                    candidate.get("maximum") == maximum
+                    and candidate.get("plan_version") == PLAN_VERSION
+                    and candidate.get("state") != "COMPLETED"
+                ):
                     payload = candidate
             except (OSError, json.JSONDecodeError):
                 print("[WARN] Checkpoint ilegible; se inicia una investigación nueva.")
@@ -347,6 +352,7 @@ class ResearchEngine:
             "run_id": self.run_id,
             "state": state,
             "maximum": self.maximum,
+            "plan_version": PLAN_VERSION,
             "run_dir": str(self.run_dir.relative_to(workspace_root())),
             "completed": len(self.results),
             "updated_utc": datetime.now(UTC).isoformat(),
