@@ -50,7 +50,7 @@ def print_banner() -> None:
     print("=" * 62)
     print("  YLMA Space - Navier-Stokes Research Engine [v1]")
     print("=" * 62)
-    print(f"[INFO] Motor: Fourier pseudo-spectral 3D / RK4")
+    print("[INFO] Motor: Fourier pseudo-spectral 3D / RK4")
     print("[INFO] Modelo actual: periódico, no forzado, Taylor-Green")
     print("[INFO] Verificación automática: repetibilidad + dt/dt2/dt4")
     print(f"[INFO] Carpeta de trabajo: {workspace_root()}")
