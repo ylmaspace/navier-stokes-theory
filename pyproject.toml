@@ -10,11 +10,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
 authors = [{name = "YLMA Space"}]
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26,<2.3"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
-desktop = ["PySide6>=6.7"]
 
 [project.scripts]
 ns3d = "navier_stokes.cli:main"
