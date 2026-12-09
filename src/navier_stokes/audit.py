@@ -132,10 +132,10 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
                       "The code does not quantify over all admissible data and has no rigorous error bounds."
         },
         "prize_conditions": {
-            "qualifying_publication": "NOT_ASSESSED_BY_SOFTWARE",
-            "two_year_waiting_period": "NOT_ASSESSED_BY_SOFTWARE",
-            "general_mathematical_acceptance": "NOT_ASSESSED_BY_SOFTWARE",
-            "direct_submission": "CMI_DOES_NOT_ACCEPT_DIRECT_SUBMISSIONS",
+            "qualifying_publication": "NO EVALUADO POR EL PROGRAMA",
+            "two_year_waiting_period": "NO EVALUADO POR EL PROGRAMA",
+            "general_mathematical_acceptance": "NO EVALUADO POR EL PROGRAMA",
+            "direct_submission": "EL CMI NO ACEPTA PRESENTACIONES DIRECTAS",
             "note": "Clay requires publication in a qualifying outlet, at least two years, and "
                     "general acceptance before consideration."
         },
@@ -149,7 +149,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     json_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     lines = ["# " + report["title"], "",
              "- Fecha de generación (UTC): " + report["generated_utc"],
-             "- Resultado numérico: " + report["summary"]["numerical_status"] +
+             "- Resultado numérico: " + ("SUPERADA" if report["summary"]["numerical_status"] == "PASS" else "FALLIDA") +
              " (" + str(passed) + "/" + str(len(checks)) + " comprobaciones superadas)",
              "- Estado de resolución del problema del milenio: NO ESTABLECIDO", "",
              "| Comprobación | Resultado | Valor | Criterio |", "|---|---|---|---|"]
