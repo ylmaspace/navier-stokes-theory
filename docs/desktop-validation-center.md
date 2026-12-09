@@ -1,76 +1,67 @@
-# YLMA Navier-Stokes Lab — Desktop Validation Center
+# YLMA Navier-Stokes Research Engine — PowerShell console
 
-## Purpose
+## Interface
 
-The desktop application has two pages:
+The product is a native console executable, not a GUI and not a terminal imitation.
+It starts in PowerShell with a compact command prompt:
 
-- **Lab:** dashboard, investigation controls, candidate table, progress, and an
-  application-owned command console styled like a PowerShell terminal.
-- **Reports:** Markdown report browser and a dedicated Millennium Prize evidence
-  dossier.
+`PS YLMA>`
 
-The console is **not PowerShell** and does not execute arbitrary shell commands.
-It accepts only the documented NavierLab command language.
+The process streams research events, candidate results, verification status,
+checkpoints, elapsed time, and candidate throughput. Commands can be entered while
+the research worker is running.
 
 ## Commands
 
 | Command | Action |
 |---|---|
-| help | Show available commands |
-| NavierLab -init --max 12 | Start a deterministic parameter sweep |
-| run all | Run source-tree quality gates, then the parameter sweep |
-| run quality | Run Ruff, formatting, compilation, pytest, and Git whitespace checks |
-| run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002 | Run one configured numerical audit |
-| pause | Pause at the next candidate boundary |
-| resume | Resume a paused sweep |
-| stop | Stop after the current candidate returns |
-| status | Display worker state |
-| reports | Refresh the report index |
-| report dossier | Generate the Millennium evidence dossier |
-| clear | Clear the visible console |
+| `NavierLab -init --max 12` | Start or resume a deterministic sweep |
+| `NavierLab -init --max 12 --fresh` | Start a new sweep and ignore an older checkpoint |
+| `run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002` | Run one audit and its deeper verification |
+| `run quality` | Run Ruff, Pytest, and compile checks from source |
+| `pause`, `resume`, `stop` | Control the active investigation |
+| `status` | Show state, candidate count, elapsed time, and throughput |
+| `reports` | List Markdown reports |
+| `report dossier` | Generate the Millennium evidence dossier |
+| `help`, `clear`, `exit` | Help, clear console, or exit safely |
 
-The --max option is the number of deterministic parameter configurations to sample
-(1..27), not a maximum resolution, proof strength, or optimization guarantee. Partial
-sweeps are evenly distributed across the full 27-point grid over resolution, viscosity,
-and time step; a one-candidate sweep uses the central configuration. Each completed
-candidate is checkpointed to JSON and Markdown so interrupted runs retain their results.
-When an initial audit passes, the app automatically starts a second-stage verification:
-it repeats the same initial-value run from a fresh solver state, compares deterministic
-state hashes, and performs candidate-specific temporal refinement at dt, dt/2, and dt/4.
-A candidate is labelled NUMERICALLY_REPRODUCIBLE only if these finite checks pass.
-This stage still uses the same solver implementation; it is not independent code
-validation, a rigorous error bound, or a continuum proof. Pass/fail checks are gates,
-not an optimization objective, so the app does not claim a unique or mathematically
-optimal parameter combination.
+## Checkpoint and recovery
 
-In the frozen Windows executable, reports and experiment data are written to the
-current user's LocalAppData directory under YLMA\NavierStokesLab. In a source checkout,
-they are written under the repository root.
+The engine writes an atomic checkpoint after every completed candidate to
+`reports/research/active_checkpoint.json`. A compatible unfinished run resumes
+automatically when the same `--max` is used. Use `--fresh` to deliberately start
+a separate run. A stop request is honoured after the current candidate has finished;
+Ctrl+C requests the same safe stop. Completed candidate reports are retained.
+
+The checkpoint is a progress-recovery mechanism, not a way to continue a partially
+computed numerical time step. A candidate is restarted from its initial condition
+if it had not completed when the process stopped.
+
+## Automatic verification
+
+A candidate that passes the initial audit is automatically repeated from a fresh
+solver state and tested at `dt`, `dt/2`, and `dt/4`. Its audit and verification
+reports are saved separately. The current verification uses the same solver
+implementation, not a second independent solver.
 
 ## Scientific boundaries
 
-- Candidate ranking compares only the finite numerical checks actually run.
-- A numerical PASS is not a proof of global regularity, uniqueness, or blow-up.
-- The current solver does not implement forced alternatives C/D.
-- A finite-grid growth event is not evidence of continuum blow-up.
-- The Millennium dossier is an evidence index and review checklist. It is
-  deliberately labelled NOT A PROOF and NOT READY TO SUBMIT AS A SOLUTION.
-- The application does not automatically submit a claim to the Clay Mathematics
-  Institute or promise prize eligibility or payment.
+The current numerical engine covers the periodic, unforced Taylor-Green baseline.
+It does not implement forced alternatives C/D, rigorous continuum error bounds, or
+a proof of any Clay alternative. Finite numerical tests can falsify a computation
+or provide exploratory evidence; they cannot establish a theorem over all admissible
+initial data. The Millennium dossier is explicitly NOT A PROOF and NOT READY TO SUBMIT.
 
-## Build on Windows
+## Windows build
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    .\.venv\Scripts\python.exe -m pip install -e .
-    .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
-    .\build_desktop.ps1
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+.\build_desktop.ps1
+.\dist\YLMA-NavierStokes-Engine.exe
+```
 
-Output: dist\YLMA-NavierStokes-Lab.exe.
-
-The executable is a one-file, windowed PyInstaller build. The Windows CI job builds
-the executable and publishes it as the `YLMA-NavierStokes-Lab-Windows` workflow
-artifact after lint, formatting, compilation, and test checks. Source-tree checks
-(Ruff, pytest, and Git) are available when launched from a source checkout; the
-frozen executable reports those checks as skipped because it is not a source
-repository. Numerical experiments and report generation remain available.
+The PyInstaller build uses `--console`, not `--windowed`, and does not install
+or bundle PySide6.
