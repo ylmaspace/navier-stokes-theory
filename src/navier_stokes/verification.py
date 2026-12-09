@@ -160,7 +160,7 @@ def verify_candidate(
 
     audit_passed = initial_report.get("summary", {}).get("numerical_status") == "PASS"
     _add_check(
-        checks, "Initial audit gate", audit_passed,
+        checks, "Filtro de auditoría inicial", audit_passed,
         initial_report.get("summary", {}).get("numerical_status", "UNKNOWN"),
         "initial audit numerical_status == PASS",
         "Reject the candidate immediately if any screening check failed.",
@@ -184,7 +184,7 @@ def verify_candidate(
     repeat_hash_b = hashlib.sha256(np.ascontiguousarray(repeated).view(np.uint8)).hexdigest()
     repeat_ok = repeat_hash_a == repeat_hash_b and repeat_error <= 1e-14
     _add_check(
-        checks, "Spectral fresh-run reproducibility", repeat_ok,
+        checks, "Reproducibilidad del método espectral en ejecuciones nuevas", repeat_ok,
         {"relative_l2_difference": repeat_error,
          "first_sha256": repeat_hash_a, "repeat_sha256": repeat_hash_b},
         "identical state hash and relative L2 difference <= 1e-14",
@@ -206,7 +206,7 @@ def verify_candidate(
         temporal_ok = math.isfinite(ratio) and 4.0 <= ratio <= 64.0 and e_fine <= e_coarse
         temporal_status = "RATIO_CHECKED"
     _add_check(
-        checks, "Three-level spectral temporal refinement", temporal_ok,
+        checks, "Refinamiento temporal espectral de tres niveles", temporal_ok,
         {"dt": dt, "dt_half": dt / 2.0, "dt_quarter": dt / 4.0,
          "coarse_to_medium_relative_difference": e_coarse,
          "medium_to_fine_relative_difference": e_fine,
@@ -218,7 +218,7 @@ def verify_candidate(
     trajectories = (first_metrics, repeat_metrics, coarse_metrics, medium_metrics, fine_metrics)
     finite_ok = all(metrics["all_states_finite"] for metrics in trajectories)
     _add_check(
-        checks, "Finite spectral state at every time step", finite_ok,
+        checks, "Estado espectral finito en cada paso temporal", finite_ok,
         {key: metrics["all_states_finite"] for key, metrics in zip(
             ("base", "repeat", "dt", "dt_half", "dt_quarter"), trajectories
         )},
@@ -230,7 +230,7 @@ def verify_candidate(
         metrics["maximum_divergence_rms"] for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Spectral incompressibility throughout trajectories", max_divergence < 1e-9,
+        checks, "Incompresibilidad espectral durante las trayectorias", max_divergence < 1e-9,
         max_divergence, "maximum divergence RMS < 1e-9",
         "Record divergence RMS after every step in dt, dt/2 and dt/4 trajectories.",
     )
@@ -239,7 +239,7 @@ def verify_candidate(
         metrics["maximum_energy_increase"] for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Unforced spectral kinetic-energy monotonicity", max_energy_increase <= 1e-11,
+        checks, "Monotonía de energía cinética espectral sin forzamiento", max_energy_increase <= 1e-11,
         max_energy_increase, "maximum one-step energy increase <= 1e-11",
         "Track kinetic energy at every time step; this is a finite-run diagnostic.",
     )
@@ -249,7 +249,7 @@ def verify_candidate(
         for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Spectral viscous-dissipation identity", max_identity_residual < 1e-8,
+        checks, "Identidad de disipación viscosa espectral", max_identity_residual < 1e-8,
         max_identity_residual, "maximum relative residual < 1e-8",
         "Check viscous dissipation = 2*nu*enstrophy at every recorded step.",
     )
@@ -259,7 +259,7 @@ def verify_candidate(
     )
     fd_shear_error = fd_shear_metrics["relative_l2_error"]
     _add_check(
-        checks, "Independent FD solver: exact semi-discrete shear mode",
+        checks, "Método independiente de diferencias finitas: modo de cizalladura semidiscreto exacto",
         bool(fd_shear_metrics["all_states_finite"])
         and fd_shear_metrics["maximum_divergence_rms"] < 1e-10
         and fd_shear_error < 1e-7,
@@ -273,7 +273,7 @@ def verify_candidate(
         n, viscosity, dt, final_time
     )
     _add_check(
-        checks, "Independent FD solver: Taylor-Green trajectory",
+        checks, "Método independiente de diferencias finitas: trayectoria de Taylor–Green",
         bool(fd_tg_metrics["all_states_finite"])
         and fd_tg_metrics["maximum_divergence_rms"] < 1e-9,
         fd_tg_metrics,
@@ -284,7 +284,7 @@ def verify_candidate(
 
     solver_difference = _relative_difference(first, fd_tg)
     _add_check(
-        checks, "Agreement between independent spectral and finite-difference solvers",
+        checks, "Concordancia entre los métodos espectral y de diferencias finitas",
         math.isfinite(solver_difference) and solver_difference < 1e-3,
         solver_difference,
         "relative L2 difference < 1e-3 for this finite-grid benchmark",
@@ -337,20 +337,20 @@ def _write_report(out: Path, result: dict) -> None:
     md_path = out / "verification_report.md"
     json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     lines = [
-        "# Candidate verification report", "",
+        "# Informe de verificación de la investigación", "",
         f"- Status: **{result.get('status', 'UNKNOWN')}**",
         f"- Generated UTC: {result.get('generated_utc', 'unknown')}",
     ]
     if "configuration" in result:
         lines.append(f"- Configuration: `{json.dumps(result['configuration'], ensure_ascii=False)}`")
     if result.get("solver_independence"):
-        lines += ["", "## Solver independence", "",
+        lines += ["", "## Independencia de los métodos numéricos", "",
                   json.dumps(result["solver_independence"], ensure_ascii=False), ""]
     checks_passed = result.get("summary", {}).get("checks_passed", 0)
     checks_total = result.get("summary", {}).get("checks_total", 0)
     lines += [
-        "", "## General result", "", f"- Checks passed: {checks_passed}/{checks_total}",
-        "", "| Check | Status | Value | Threshold |", "|---|---|---|---|",
+        "", "## Resultado general", "", f"- Comprobaciones superadas: {checks_passed}/{checks_total}",
+        "", "| Comprobación | Resultado | Valor | Criterio |", "|---|---|---|---|",
     ]
     for check in result.get("checks", []):
         lines.append(
@@ -359,13 +359,13 @@ def _write_report(out: Path, result: dict) -> None:
         )
         lines.append("")
         lines.append("**Operation:** " + check.get("operation", "Not recorded."))
-    lines += ["", "## Operations performed", ""]
+    lines += ["", "## Comprobaciones realizadas", ""]
     lines.extend("- " + item for item in result.get("operations", []))
     if result.get("trajectory_metrics"):
-        lines += ["", "## Trajectory diagnostics", "", "```json",
+        lines += ["", "## Diagnósticos de las trayectorias", "", "```json",
                   json.dumps(result["trajectory_metrics"], indent=2, ensure_ascii=False),
                   "```"]
-    lines += ["", "## Limitations", ""]
+    lines += ["", "## Limitaciones", ""]
     lines.extend("- " + item for item in result.get("limitations", []))
-    lines += ["", "This report is numerical evidence only. It is not a mathematical proof.", ""]
+    lines += ["", "Este informe contiene únicamente evidencia numérica. No es una demostración matemática.", ""]
     md_path.write_text("\n".join(lines), encoding="utf-8")
