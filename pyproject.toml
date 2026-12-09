@@ -14,10 +14,12 @@ dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
+desktop = ["PySide6>=6.7"]
 
 [project.scripts]
 ns3d = "navier_stokes.cli:main"
 ns3d-audit = "navier_stokes.audit:main"
+navier-lab = "navier_stokes.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

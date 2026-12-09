@@ -70,3 +70,28 @@ def test_audit_writes_machine_and_human_readable_reports(tmp_path):
     assert report["summary"]["millennium_prize_readiness"] == "NOT_ESTABLISHED"
     assert (tmp_path / "audit_report.json").exists()
     assert (tmp_path / "audit_report.md").exists()
+
+
+from navier_stokes.verification import verify_candidate
+
+
+def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
+    result = verify_candidate(
+        n=8, viscosity=0.01, dt=0.0005, final_time=0.002,
+        initial_report={"summary": {"numerical_status": "PASS"}},
+        output_dir=tmp_path,
+    )
+    assert result["checks"][0]["status"] == "PASS"
+    assert result["checks"][1]["status"] == "PASS"
+    assert (tmp_path / "verification_report.json").exists()
+    assert (tmp_path / "verification_report.md").exists()
+
+
+def test_candidate_verification_rejects_failed_initial_audit(tmp_path):
+    result = verify_candidate(
+        n=8, viscosity=0.01, dt=0.0005, final_time=0.002,
+        initial_report={"summary": {"numerical_status": "FAIL"}},
+        output_dir=tmp_path,
+    )
+    assert result["status"] == "REJECTED"
+    assert len(result["checks"]) == 1
