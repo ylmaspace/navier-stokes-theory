@@ -91,9 +91,18 @@ class PeriodicFiniteDifference3D:
             raise RuntimeError("set_velocity must be called first")
         initial = self._velocity
         first = self._rhs(initial)
+        if not np.all(np.isfinite(first)):
+            raise FloatingPointError("non-finite Heun RK2 first stage")
         stage = self._project(initial + dt * first)
+        if not np.all(np.isfinite(stage)):
+            raise FloatingPointError("non-finite Heun RK2 intermediate state")
         second = self._rhs(stage)
-        self._velocity = self._project(initial + 0.5 * dt * (first + second))
+        if not np.all(np.isfinite(second)):
+            raise FloatingPointError("non-finite Heun RK2 second stage")
+        updated = self._project(initial + 0.5 * dt * (first + second))
+        if not np.all(np.isfinite(updated)):
+            raise FloatingPointError("non-finite Heun RK2 updated state")
+        self._velocity = updated
 
     def diagnostics(self) -> dict[str, float | bool]:
         velocity = self.velocity()
