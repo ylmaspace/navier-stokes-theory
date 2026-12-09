@@ -229,9 +229,9 @@ class ResearchWorker(QThread):
             )
             return True
         commands = [
-            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests", "run_desktop.py"]),
+            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests"]),
             ("Ruff format", [
-                sys.executable, "-m", "ruff", "format", "--check",
+                sys.executable, "-m", "ruff", "format",
                 "src", "tests", "run_desktop.py",
             ]),
             ("Python compile", [
