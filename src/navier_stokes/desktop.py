@@ -56,7 +56,7 @@ def open_report_in_notepad(report_path: Path) -> None:
         return
     try:
         if os.name == "nt":
-            os.startfile(str(report_path))
+            subprocess.Popen(["notepad.exe", str(report_path)])
             print(f"[INFORME DESTACADO] Abierto en el Bloc de notas: {report_path}")
         else:
             print(f"[INFORME DESTACADO] Informe guardado en: {report_path}")
