@@ -251,8 +251,7 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         "- This dossier is a research record, not a proof manuscript.", "",
         f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
     ]
-    destination.write_text("
-".join(lines), encoding="utf-8")
+    destination.write_text("\\n".join(lines), encoding="utf-8")
     return destination
 
 class ResearchEngine:
