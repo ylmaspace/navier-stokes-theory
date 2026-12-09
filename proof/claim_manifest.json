@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "claim": {
+    "clay_case": null,
+    "exact_statement": null,
+    "status": "OPEN_NOT_FORMALIZED",
+    "note": "Select exactly one official Clay formulation and write its full mathematical statement with hypotheses."
+  },
+  "formalization": {
+    "system": "Lean 4",
+    "project_path": null,
+    "theorem_file": null,
+    "theorem_declaration": null,
+    "kernel_build_status": "NOT_RUN",
+    "note": "No theorem may be marked verified merely because numerical tests pass."
+  },
+  "proof_obligations": [
+    {
+      "id": "P1",
+      "name": "Exact formulation and quantifiers",
+      "status": "OPEN",
+      "evidence": null
+    },
+    {
+      "id": "P2",
+      "name": "All admissible initial data and hypotheses",
+      "status": "OPEN",
+      "evidence": null
+    },
+    {
+      "id": "P3",
+      "name": "A priori estimates and closure of every bound",
+      "status": "OPEN",
+      "evidence": null
+    },
+    {
+      "id": "P4",
+      "name": "Continuum limit and rigorous error control",
+      "status": "OPEN",
+      "evidence": null
+    },
+    {
+      "id": "P5",
+      "name": "No hidden assumptions, gaps, or unsupported regularity steps",
+      "status": "OPEN",
+      "evidence": null
+    },
+    {
+      "id": "P6",
+      "name": "Formal proof checked by the Lean kernel",
+      "status": "OPEN",
+      "evidence": null
+    }
+  ],
+  "independent_reviews": [],
+  "publication": {
+    "title": null,
+    "venue": null,
+    "doi": null,
+    "published_on": null
+  },
+  "general_acceptance": {
+    "status": "NOT_ASSESSED",
+    "evidence": null
+  },
+  "prize_process": {
+    "status": "NOT_ASSESSED_BY_SOFTWARE",
+    "note": "Only the Clay Mathematics Institute can assess eligibility under its current rules."
+  }
+}
