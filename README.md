@@ -14,7 +14,10 @@ The 3D incompressible equations on a periodic domain are
 \partial_t u +(u\cdot\nabla)u = -\nabla p + \nu\Delta u + f,\qquad \nabla\cdot u=0.
 \]
 
-The project prioritizes transparent discretizations, convergence studies, invariant/energy diagnostics, and independent verification. The initial implementation targets periodic Fourier pseudo-spectral experiments on CPU.
+The project prioritizes transparent discretizations, convergence studies, invariant/energy diagnostics, and independent verification. The primary solver uses periodic Fourier pseudo-spectral experiments on CPU. A separate
+centered finite-difference/Heun reference solver is used for independent finite-grid
+cross-checks. The candidate explorer uses a deterministic low-discrepancy sequence with
+finite-budget or run-until-stopped operation.
 
 ## Repository map
 
@@ -41,7 +44,10 @@ python -m navier_stokes --help
 
 ## Current limitations
 
-This is experimental research software, not validated production CFD software. The baseline solver uses a periodic box, a Fourier pseudo-spectral spatial discretization, 2/3 dealiasing, and explicit time stepping. It is intended for modest CPU grids. It has no rigorous error bounds or singularity detector. The audit command tests selected numerical identities and exact solutions, then explicitly reports that Clay-level proof readiness is not established.
+This is experimental research software, not validated production CFD software. The baseline solver uses a periodic box, a Fourier pseudo-spectral spatial discretization, 2/3 dealiasing, and explicit time stepping. It is intended for modest CPU grids. It has no rigorous error bounds or singularity detector. The independent reference solver
+is a cross-check, not a validated general-purpose CFD package. The separate `proof/`
+track and `scripts/proof_gate.py` enforce a formalization/review evidence checklist, but
+software never declares a Millennium solution.
 
 ## Research integrity
 
