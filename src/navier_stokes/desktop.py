@@ -312,6 +312,12 @@ class ResearchEngine:
             self.run_id = payload["run_id"]
             self.results = payload.get("results", [])
             self.run_dir = root / payload["run_dir"]
+            if not self.results and self.run_dir.exists():
+                for result_file in sorted(self.run_dir.glob("candidate_*/candidate_result.json")):
+                    try:
+                        self.results.append(json.loads(result_file.read_text(encoding="utf-8")))
+                    except (OSError, json.JSONDecodeError):
+                        print(f"[WARN] Resultado dañado ignorado: {result_file.name}")
             print(
                 f"[RESUME] Checkpoint recuperado: {len(self.results)}/{maximum if maximum is not None else '∞'} candidatos "
                 f"completados. Run ID: {self.run_id}"
@@ -334,7 +340,7 @@ class ResearchEngine:
         self._start_heartbeat()
         self.thread.start()
 
-    def _save_checkpoint(self, state: str) -> None:
+    def _save_checkpoint(self, state: str, write_summary: bool = False) -> None:
         if self.run_dir is None:
             return
         payload = {
@@ -344,17 +350,17 @@ class ResearchEngine:
             "run_dir": str(self.run_dir.relative_to(workspace_root())),
             "completed": len(self.results),
             "updated_utc": datetime.now(UTC).isoformat(),
-            "results": self.results,
         }
         atomic_json(workspace_root() / CHECKPOINT_PATH, payload)
-        _write_run_summary(self.run_dir, self.results, self.maximum, self.run_id)
+        if write_summary:
+            _write_run_summary(self.run_dir, self.results, self.maximum, self.run_id)
 
     def _wait_boundary(self) -> bool:
         if self.stop_event.is_set():
             return False
         if not self.pause_event.is_set():
             self.state = "PAUSED"
-            self._save_checkpoint("PAUSED")
+            self._save_checkpoint("PAUSED", write_summary=True)
             print("[PAUSE] Motor pausado en un límite seguro entre candidatos.")
             while not self.pause_event.wait(0.25):
                 if self.stop_event.is_set():
@@ -438,6 +444,7 @@ class ResearchEngine:
                 }
                 print(f"[ERROR] Candidato {index}: {item['error']}")
             self.results.append(item)
+            atomic_json(output_dir / "candidate_result.json", item)
             self.completed = len(self.results)
             self._save_checkpoint("RUNNING")
             print(
@@ -448,7 +455,7 @@ class ResearchEngine:
                 break
         final_state = "STOPPED" if self.stop_event.is_set() else "COMPLETED"
         self.state = final_state
-        self._save_checkpoint(final_state)
+        self._save_checkpoint(final_state, write_summary=True)
         self.current = "—"
         self._heartbeat_stop.set()
         passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
