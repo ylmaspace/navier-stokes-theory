@@ -155,15 +155,16 @@ def verify_candidate(
         "6. Ejecutar un método independiente de diferencias finitas de segundo orden con Heun RK2.",
         "7. Contrastar el método independiente con el modo de cizalladura semidiscreto de solución exacta.",
         "8. Ejecutar los datos de Taylor–Green con el método independiente y registrar divergencia y finitud.",
-        "9. Guardar la identidad de los métodos, la configuración, las métricas y los criterios en JSON y Markdown.",
+        "9. Comparar los campos finales de velocidad de ambos métodos numéricos independientes.",
+        "10. Guardar la identidad de los métodos, la configuración, las métricas y los criterios en JSON y Markdown.",
     ]
 
     audit_passed = initial_report.get("summary", {}).get("numerical_status") == "PASS"
     _add_check(
         checks, "Filtro de auditoría inicial", audit_passed,
         initial_report.get("summary", {}).get("numerical_status", "UNKNOWN"),
-        "initial audit numerical_status == PASS",
-        "Reject the candidate immediately if any screening check failed.",
+        "el estado de la auditoría inicial debe ser SUPERADA",
+        "Descartar inmediatamente la investigación si falla alguna comprobación preliminar.",
     )
     if not audit_passed:
         result = {
@@ -298,9 +299,9 @@ def verify_candidate(
         "generated_utc": datetime.now(UTC).isoformat(),
         "configuration": {"n": n, "viscosity": viscosity, "dt": dt, "final_time": final_time},
         "solver_independence": {
-            "primary": "Fourier pseudo-spectral + Leray projection + RK4",
-            "reference": "Centered finite differences + discrete pressure projection + Heun RK2",
-            "shared_physics": "Same periodic unforced incompressible Navier-Stokes model and initial data",
+            "primary": "Fourier pseudoespectral + proyección de Leray + RK4",
+            "reference": "Diferencias finitas centradas + proyección discreta de presión + Heun RK2",
+            "shared_physics": "Mismo modelo periódico, incompresible y sin forzamiento, con los mismos datos iniciales",
         },
         "summary": {"checks_passed": passed, "checks_total": len(checks), "checks_failed": failed},
         "status": "NUMERICALLY_REPRODUCIBLE" if failed == 0 else "INCONCLUSIVE_OR_REJECTED",
