@@ -53,10 +53,11 @@ limits, numerical stability, and the usefulness of the chosen parameter domain s
    automatically to the next candidate.
 3. **Escalate:** only a candidate passing every screening check is labelled
    `PROMISING` and sent to deeper verification.
-4. **Deep verification:** seven checks are reported: the initial gate, fresh-run
-   reproducibility, three-level temporal refinement, finite states at every time
-   step, incompressibility throughout the trajectory, unforced kinetic-energy
-   monotonicity, and the viscous-dissipation identity throughout.
+4. **Deep verification:** nine checks are reported: the initial gate, spectral
+   reproducibility, three-level temporal refinement, finite spectral states,
+   spectral incompressibility, unforced energy monotonicity, the viscous-dissipation
+   identity, an independent finite-difference shear-mode benchmark, and an
+   independent finite-difference Taylor-Green trajectory.
 5. **Record:** preserve the audit, verification JSON/Markdown, trajectory metrics,
    thresholds, operations, and overall status in the research dossier.
 
