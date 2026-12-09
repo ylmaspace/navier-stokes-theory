@@ -1,8 +1,9 @@
-"""PowerShell-style console research engine for YLMA Navier-Stokes Lab.
+"""PowerShell-style console research engine for Navier-Stokes Lab.
 
 The executable is intentionally a console application: no GUI, no fake terminal,
 and no arbitrary shell-command execution.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -21,7 +22,7 @@ from .audit import run_audit
 from .experiment_plan import iter_candidate_stream
 from .verification import verify_candidate
 
-APP_NAME = "YLMA Space - Navier-Stokes Research Engine"
+APP_NAME = "Navier-Stokes Research Engine"
 REPORT_ROOT = Path("reports")
 RESEARCH_ROOT = REPORT_ROOT / "research"
 CHECKPOINT_PATH = RESEARCH_ROOT / "active_checkpoint.json"
@@ -33,7 +34,7 @@ def workspace_root() -> Path:
     """Return a writable, stable workspace for both source and packaged runs."""
     if getattr(sys, "frozen", False):
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        root = base / "YLMA" / "NavierStokesLab"
+        root = base / "Navier-Stokes Lab" / "NavierStokesLab"
     else:
         root = Path(__file__).resolve().parents[2]
     root.mkdir(parents=True, exist_ok=True)
@@ -45,8 +46,6 @@ def atomic_json(path: Path, payload: dict) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     temporary.replace(path)
-
-
 
 
 def open_report_in_notepad(report_path: Path) -> None:
@@ -65,7 +64,6 @@ def open_report_in_notepad(report_path: Path) -> None:
         print(f"[INFORME] {report_path}")
 
 
-
 def status_in_spanish(status: str) -> str:
     """Translate internal machine states for the human-facing console."""
     return {
@@ -82,7 +80,7 @@ def status_in_spanish(status: str) -> str:
 
 def print_banner() -> None:
     print("=" * 62)
-    print("  YLMA SPACE — LABORATORIO NAVIER–STOKES [v2]")
+    print("  NAVIER-STOKES LAB — LABORATORIO NAVIER–STOKES [v2]")
     print("=" * 62)
     print("[SISTEMA] Motor principal: Fourier pseudoespectral 3D / RK4")
     print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
@@ -95,7 +93,9 @@ def print_banner() -> None:
     print()
 
 
-def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, run_id: str) -> None:
+def _write_run_summary(
+    run_dir: Path, results: list[dict], maximum: int | None, run_id: str
+) -> None:
     ordered = sorted(results, key=lambda item: item["index"])
     payload = {
         "generated_utc": datetime.now(UTC).isoformat(),
@@ -108,14 +108,16 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, 
     }
     atomic_json(run_dir / "research_summary.json", payload)
     lines = [
-        "# YLMA Navier-Stokes — Research sweep", "",
+        "# Navier-Stokes — Research sweep",
+        "",
         f"- Run ID: {run_id}",
         f"- Generated UTC: {payload['generated_utc']}",
         f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
         "- Search: deterministic Halton stream; viscosity sampled logarithmically.",
         f"- Candidate budget: {maximum if maximum is not None else 'until stopped'}.",
-        "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
+        "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.",
+        "",
         "| Candidate | N | nu | dt | Screening | Audit | Verification | Status |",
         "|---:|---:|---:|---:|---|---|---|---|",
     ]
@@ -127,18 +129,23 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, 
             f"{item.get('verification_status', '—')} | {item['status']} |"
         )
     lines += [
-        "", "## Screening and escalation", "",
+        "",
+        "## Screening and escalation",
+        "",
         (
             "Candidates that fail the first-stage audit are recorded and the engine immediately "
             "continues to the next planned configuration. Only candidates that pass every "
             "screening check are marked PROMISING and sent to the deeper verification battery."
         ),
         "A deeper-test PASS means NUMERICALLY_REPRODUCIBLE_LEAD, not a proof or a solution.",
-        "", "## Limitations", "",
+        "",
+        "## Limitations",
+        "",
         (
             "The current implementation does not prove any Clay alternative, does not implement "
             "forced cases C/D, and has no rigorous continuum error bounds."
-        ), "",
+        ),
+        "",
     ]
     (run_dir / "research_summary.md").write_text("\n".join(lines), encoding="utf-8")
 
@@ -151,22 +158,29 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
     destination = root / DOSSIER_PATH
     destination.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# YLMA Space — Navier-Stokes research evidence dossier", "",
+        "# Jorge L?pez Sus?n — Navier-Stokes research evidence dossier",
+        "",
         "> STATUS: COMPUTATIONAL RESEARCH DOSSIER — NOT A MATHEMATICAL PROOF.",
-        "> NOT READY TO SUBMIT AS A SOLUTION TO THE CLAY MILLENNIUM PROBLEM.", "",
-        "## Executive result", "",
+        "> NOT READY TO SUBMIT AS A SOLUTION TO THE CLAY MILLENNIUM PROBLEM.",
+        "",
+        "## Executive result",
+        "",
         "This package records finite numerical experiments, screening decisions, detailed",
         "verification checks, configurations, and report locations. It does not claim that",
-        "the Millennium Problem has been solved. A numerical lead is not a theorem.", "",
-        "## Computational scope", "",
+        "the Millennium Problem has been solved. A numerical lead is not a theorem.",
+        "",
+        "## Computational scope",
+        "",
         "- 3D incompressible Navier-Stokes on a periodic box.",
         "- Primary solver: Fourier pseudo-spectral, rectangular 2/3 dealiasing, RK4.",
         "- Independent reference: centered finite differences, discrete pressure projection, Heun RK2.",
         "- Current baseline: unforced Taylor-Green initial data.",
         "- Finite grids and finite time intervals; no rigorous continuum error bounds.",
         "- A separate finite-difference/Heun reference solver cross-checks selected trajectories; it is not independently certified.",
-        "- Forced alternatives C/D are not implemented by this engine.", "",
-        "## Overall research summary", "",
+        "- Forced alternatives C/D are not implemented by this engine.",
+        "",
+        "## Overall research summary",
+        "",
     ]
     total = 0
     promising = 0
@@ -179,14 +193,18 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         results = run.get("results", [])
         total += len(results)
         promising += sum(item.get("screening_decision") == "PROMISING" for item in results)
-        reproducible += sum(item.get("status") == "NUMERICALLY_REPRODUCIBLE_LEAD" for item in results)
+        reproducible += sum(
+            item.get("status") == "NUMERICALLY_REPRODUCIBLE_LEAD" for item in results
+        )
     lines += [
         f"- Research runs indexed: {len(run_files)}",
         f"- Candidate experiments recorded: {total}",
         f"- Candidates escalated to deeper verification: {promising}",
         f"- Candidates passing the configured numerical verification battery: {reproducible}",
-        "- Mathematical solution status: NOT ESTABLISHED.", "",
-        "## Run-by-run record", "",
+        "- Mathematical solution status: NOT ESTABLISHED.",
+        "",
+        "## Run-by-run record",
+        "",
     ]
     if not run_files:
         lines.append("- No research run summaries were found.")
@@ -196,12 +214,14 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         except (OSError, json.JSONDecodeError):
             continue
         lines += [
-            f"### Run {run.get('run_id', run_file.parent.name)}", "",
+            f"### Run {run.get('run_id', run_file.parent.name)}",
+            "",
             f"- Generated UTC: {run.get('generated_utc', 'unknown')}",
             (
                 f"- Candidates completed: {run.get('completed_count', 0)}/"
                 f"{run.get('candidate_count', 0)}"
-            ), "",
+            ),
+            "",
             "| Candidate | N | nu | dt | Screening | Deep verification | Final status |",
             "|---:|---:|---:|---:|---|---|---|",
         ]
@@ -216,7 +236,8 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         lines.append("")
         for item in run.get("results", []):
             lines += [
-                f"#### Candidate {item.get('index', '?')}", "",
+                f"#### Candidate {item.get('index', '?')}",
+                "",
                 f"- Configuration: N={item.get('n')}, nu={item.get('nu')}, dt={item.get('dt')}",
                 f"- Screening: {item.get('screening_decision', 'UNKNOWN')}",
                 f"- Final status: {item.get('status', 'UNKNOWN')}",
@@ -235,7 +256,9 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                                 f"- First-stage audit: {summary.get('numerical_status', 'UNKNOWN')} "
                                 f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
                             ),
-                            "", "| Audit check | Status | Value | Threshold |", "|---|---|---|---|",
+                            "",
+                            "| Audit check | Status | Value | Threshold |",
+                            "|---|---|---|---|",
                         ]
                         for check in audit.get("checks", []):
                             lines.append(
@@ -255,7 +278,8 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                                 f"- Deep verification: {verification.get('status', 'UNKNOWN')} "
                                 f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
                             ),
-                            "", "| Verification check | Status | Value | Threshold |",
+                            "",
+                            "| Verification check | Status | Value | Threshold |",
                             "|---|---|---|---|",
                         ]
                         for check in verification.get("checks", []):
@@ -268,7 +292,9 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                                 lines.append(f"  - Operation performed: {check['operation']}")
                         if verification.get("operations"):
                             lines += ["", "**Verification operations:**"]
-                            lines.extend("- " + operation for operation in verification["operations"])
+                            lines.extend(
+                                "- " + operation for operation in verification["operations"]
+                            )
                         if verification.get("limitations"):
                             lines += ["", "**Limitations:**"]
                             lines.extend("- " + note for note in verification["limitations"])
@@ -278,7 +304,8 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
                 lines.append(f"- Recorded error: {item['error']}")
             lines.append("")
     lines += [
-        "## How the research engine operates", "",
+        "## How the research engine operates",
+        "",
         "1. It selects the next reproducible configuration from an extendable Halton low-discrepancy sequence.",
         "2. It executes the first-stage audit and records every check and threshold.",
         "3. If any screening check fails, the candidate is rejected and the engine advances.",
@@ -286,22 +313,29 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         "5. The deeper battery repeats fresh runs, refines the time step, and cross-checks",
         "   trajectories with a separate centered finite-difference/Heun reference solver.",
         "6. All reports are retained as Markdown and JSON for reproducibility and review.",
-        "7. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.", "",
-        "## What would be required for a genuine Millennium solution", "",
+        "7. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.",
+        "",
+        "## What would be required for a genuine Millennium solution",
+        "",
         "A genuine result must prove one exact official Clay alternative with a gap-free",
         "mathematical argument covering the full continuum problem and all required hypotheses.",
         "Finite computations, parameter searches, plots, and numerical stability tests cannot",
         "establish global regularity or continuum blow-up. Any mathematical claim requires",
-        "independent expert scrutiny and the applicable publication and acceptance process.", "",
-        "## Submission and prize safeguards", "",
+        "independent expert scrutiny and the applicable publication and acceptance process.",
+        "",
+        "## Submission and prize safeguards",
+        "",
         "- This software does not decide that the Millennium Problem is solved.",
         "- This software does not submit claims to the Clay Mathematics Institute.",
         "- No prize eligibility or payment is promised.",
-        "- This dossier is a research record, not a proof manuscript.", "",
-        f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
+        "- This dossier is a research record, not a proof manuscript.",
+        "",
+        f"_Generated UTC: {datetime.now(UTC).isoformat()}_",
+        "",
     ]
     destination.write_text("\n".join(lines), encoding="utf-8")
     return destination
+
 
 class ResearchEngine:
     def __init__(self) -> None:
@@ -451,8 +485,12 @@ class ResearchEngine:
                     )
                     print(f"[VERIFICACIÓN] Investigación {index}: batería profunda de pruebas...")
                     verification = verify_candidate(
-                        n=n, viscosity=nu, dt=dt, final_time=0.002,
-                        initial_report=report, output_dir=output_dir,
+                        n=n,
+                        viscosity=nu,
+                        dt=dt,
+                        final_time=0.002,
+                        initial_report=report,
+                        output_dir=output_dir,
                     )
                     verification_status = verification["status"]
                     status = (
@@ -473,7 +511,10 @@ class ResearchEngine:
                         "no supera todos los criterios; el motor continúa automáticamente."
                     )
                 item = {
-                    "index": index, "n": n, "nu": nu, "dt": dt,
+                    "index": index,
+                    "n": n,
+                    "nu": nu,
+                    "dt": dt,
                     "screening_decision": screening_decision,
                     "checks_passed": report["summary"]["checks_passed"],
                     "checks_failed": report["summary"]["checks_failed"],
@@ -485,11 +526,18 @@ class ResearchEngine:
                 }
             except Exception as exc:  # noqa: BLE001 - isolate candidate failure and preserve the sweep
                 item = {
-                    "index": index, "n": n, "nu": nu, "dt": dt,
-                    "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
-                    "initial_audit_status": "ERROR", "verification_status": "NOT_RUN",
+                    "index": index,
+                    "n": n,
+                    "nu": nu,
+                    "dt": dt,
+                    "checks_passed": 0,
+                    "checks_failed": 1,
+                    "checks_total": 1,
+                    "initial_audit_status": "ERROR",
+                    "verification_status": "NOT_RUN",
                     "screening_decision": "ERROR",
-                    "status": "ERROR", "error": f"{type(exc).__name__}: {exc}",
+                    "status": "ERROR",
+                    "error": f"{type(exc).__name__}: {exc}",
                 }
                 print(f"[ERROR] Investigación {index}: {item['error']}")
             self.results.append(item)
@@ -512,11 +560,17 @@ class ResearchEngine:
         self._heartbeat_stop.set()
         passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
         print(f"[PUNTO DE CONTROL] Guardado: {workspace_root() / CHECKPOINT_PATH}")
-        print(f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} investigaciones procesadas.")
+        print(
+            f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} investigaciones procesadas."
+        )
         escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
-        print(f"[SUMMARY] {escalated} investigaciones pasaron el filtro y llegaron a la verificación avanzada.")
+        print(
+            f"[SUMMARY] {escalated} investigaciones pasaron el filtro y llegaron a la verificación avanzada."
+        )
         print(f"[SUMMARY] {passed} superaron todas las comprobaciones numéricas configuradas.")
-        print("[LÍMITE CIENTÍFICO] Un candidato reproducible es evidencia numérica, NO una demostración matemática.")
+        print(
+            "[LÍMITE CIENTÍFICO] Un candidato reproducible es evidencia numérica, NO una demostración matemática."
+        )
 
     def _start_heartbeat(self) -> None:
         self._heartbeat_stop.set()
@@ -571,7 +625,9 @@ class ResearchEngine:
             print("[CONTROL] No hay una investigación activa.")
             return
         if self.mode == "audit":
-            print("[CONTROL] La auditoría actual se deja terminar para conservar un informe íntegro.")
+            print(
+                "[CONTROL] La auditoría actual se deja terminar para conservar un informe íntegro."
+            )
             return
         self.stop_event.set()
         self.pause_event.set()
@@ -589,20 +645,29 @@ class ResearchEngine:
         self.current = "Single audit + verification"
         self.stop_event.clear()
         self.pause_event.set()
+
         def task() -> None:
             try:
                 out = workspace_root() / REPORT_ROOT / "manual_audit"
                 report = run_audit(
-                    n=args.n, viscosity=args.nu, dt=args.dt,
-                    final_time=args.final_time, output_dir=out,
+                    n=args.n,
+                    viscosity=args.nu,
+                    dt=args.dt,
+                    final_time=args.final_time,
+                    output_dir=out,
                 )
-                print(f"[AUDIT] {report['summary']['numerical_status']} — "
-                      f"{report['summary']['checks_passed']}/{report['summary']['checks_total']}")
+                print(
+                    f"[AUDIT] {report['summary']['numerical_status']} — "
+                    f"{report['summary']['checks_passed']}/{report['summary']['checks_total']}"
+                )
                 if report["summary"]["numerical_status"] == "PASS":
                     print("[VERIFY] Iniciando repetición y refinamiento temporal...")
                     result = verify_candidate(
-                        n=args.n, viscosity=args.nu, dt=args.dt,
-                        final_time=args.final_time, initial_report=report,
+                        n=args.n,
+                        viscosity=args.nu,
+                        dt=args.dt,
+                        final_time=args.final_time,
+                        initial_report=report,
                         output_dir=workspace_root() / REPORT_ROOT / "manual_verification",
                     )
                     print(f"[VERIFY] {result['status']}")
@@ -614,13 +679,18 @@ class ResearchEngine:
                 print(f"[FATAL] {type(exc).__name__}: {exc}")
             finally:
                 self._heartbeat_stop.set()
+
         self.thread = threading.Thread(target=task, daemon=True, name="NavierLabAudit")
         self._start_heartbeat()
         self.thread.start()
 
     def reports(self) -> None:
         root = workspace_root() / REPORT_ROOT
-        files = sorted(root.rglob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True) if root.exists() else []
+        files = (
+            sorted(root.rglob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+            if root.exists()
+            else []
+        )
         if not files:
             print("[REPORTS] No hay informes todavía.")
             return
@@ -778,7 +848,9 @@ def _handle_control_key(engine: ResearchEngine, key: str) -> bool:
             engine.stop()
         return True
     elif key:
-        print("[AYUDA] Teclas: P pausar | R reanudar | D detener | E estado | I informes | Q salir.")
+        print(
+            "[AYUDA] Teclas: P pausar | R reanudar | D detener | E estado | I informes | Q salir."
+        )
     return False
 
 
@@ -790,7 +862,9 @@ def main() -> None:
 
     engine = ResearchEngine()
     engine.start_sweep(budget, resume=True, fresh=False)
-    print("\n[CONTROLES] P=pausar | R=reanudar | D=detener | E=estado | I=carpeta de informes | Q=salir")
+    print(
+        "\n[CONTROLES] P=pausar | R=reanudar | D=detener | E=estado | I=carpeta de informes | Q=salir"
+    )
 
     if os.name == "nt":
         import msvcrt

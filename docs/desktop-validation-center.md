@@ -1,8 +1,8 @@
-# YLMA Space — Laboratorio Navier–Stokes
+# Jorge L?pez Sus?n — Laboratorio Navier–Stokes
 
 ## Inicio automático
 
-Al abrir `YLMA-NavierStokes-Engine.exe`, el programa muestra una única pregunta:
+Al abrir `NavierStokes-Engine.exe`, el programa muestra una única pregunta:
 
 **¿Cuántas investigaciones quieres ejecutar?**
 
@@ -36,7 +36,7 @@ Si una investigación supera **todas** las comprobaciones preliminares y avanzad
 
 En el ejecutable empaquetado, los datos se guardan en:
 
-`%LOCALAPPDATA%\YLMA\NavierStokesLab\reports`
+`%LOCALAPPDATA%\Navier-Stokes Lab\NavierStokesLab\reports`
 
 En el proyecto ejecutado desde código fuente, se guardan en la carpeta `reports` del repositorio.
 
@@ -72,7 +72,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
 .\build_desktop.ps1
-.\dist\YLMA-NavierStokes-Engine.exe
+.\dist\NavierStokes-Engine.exe
 ```
 
 El ejecutable es una aplicación de consola nativa de Windows; no utiliza una interfaz gráfica ni requiere PySide6.

@@ -4,6 +4,7 @@ This module generates numerical experiment configurations, not mathematical
 conjectures or proofs. The sequence is deterministic and can be extended to any
 requested finite budget, or consumed until the user stops the engine.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterator

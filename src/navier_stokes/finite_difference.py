@@ -6,6 +6,7 @@ and time integration is Heun RK2. FFT is used only to solve the discrete pressur
 Poisson equation. It is a cross-check for finite benchmark trajectories, not a
 validated general-purpose CFD package or a continuum proof.
 """
+
 from __future__ import annotations
 
 import math
@@ -35,17 +36,13 @@ class PeriodicFiniteDifference3D:
         self._velocity: np.ndarray | None = None
 
     def _derivative(self, field: np.ndarray, axis: int) -> np.ndarray:
-        return (
-            np.roll(field, -1, axis=axis) - np.roll(field, 1, axis=axis)
-        ) / (2.0 * self.h)
+        return (np.roll(field, -1, axis=axis) - np.roll(field, 1, axis=axis)) / (2.0 * self.h)
 
     def _laplacian(self, field: np.ndarray) -> np.ndarray:
         result = np.zeros_like(field)
         for axis in range(3):
             result += (
-                np.roll(field, -1, axis=axis)
-                - 2.0 * field
-                + np.roll(field, 1, axis=axis)
+                np.roll(field, -1, axis=axis) - 2.0 * field + np.roll(field, 1, axis=axis)
             ) / (self.h * self.h)
         return result
 
@@ -56,9 +53,7 @@ class PeriodicFiniteDifference3D:
         divergence_hat = np.fft.fftn(self._divergence(velocity))
         pressure_hat = np.zeros_like(divergence_hat)
         nonzero = np.abs(self._div_grad_symbol) > 1e-14
-        pressure_hat[nonzero] = (
-            divergence_hat[nonzero] / self._div_grad_symbol[nonzero]
-        )
+        pressure_hat[nonzero] = divergence_hat[nonzero] / self._div_grad_symbol[nonzero]
         pressure = np.fft.ifftn(pressure_hat).real
         projected = velocity.copy()
         for component in range(3):
@@ -81,8 +76,8 @@ class PeriodicFiniteDifference3D:
         advective = np.zeros_like(velocity)
         for component in range(3):
             for direction in range(3):
-                advective[component] += (
-                    velocity[direction] * self._derivative(velocity[component], direction)
+                advective[component] += velocity[direction] * self._derivative(
+                    velocity[component], direction
                 )
         rhs = -advective + self.nu * np.stack(
             [self._laplacian(velocity[component]) for component in range(3)]

@@ -39,9 +39,7 @@ def test_adaptive_time_step_is_positive_and_respects_cap():
 
 def test_viscous_dissipation_matches_twice_viscosity_enstrophy():
     diag = make_solver().diagnostics(0.0)
-    assert diag.viscous_dissipation == pytest.approx(
-        2.0 * 0.1 * diag.enstrophy, rel=1e-10
-    )
+    assert diag.viscous_dissipation == pytest.approx(2.0 * 0.1 * diag.enstrophy, rel=1e-10)
 
 
 @pytest.mark.parametrize("bad_dt", [0.0, -1.0, float("nan"), float("inf")])
@@ -70,9 +68,7 @@ def test_solver_stays_finite_and_nearly_incompressible():
 
 
 def test_audit_writes_machine_and_human_readable_reports(tmp_path):
-    report = run_audit(
-        n=8, viscosity=0.01, dt=0.0005, final_time=0.002, output_dir=tmp_path
-    )
+    report = run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.002, output_dir=tmp_path)
     assert report["summary"]["millennium_prize_readiness"] == "NOT_ESTABLISHED"
     assert (tmp_path / "audit_report.json").exists()
     assert (tmp_path / "audit_report.md").exists()
@@ -84,7 +80,10 @@ from navier_stokes.verification import verify_candidate
 
 def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     result = verify_candidate(
-        n=8, viscosity=0.01, dt=0.0005, final_time=0.002,
+        n=8,
+        viscosity=0.01,
+        dt=0.0005,
+        final_time=0.002,
         initial_report={"summary": {"numerical_status": "PASS"}},
         output_dir=tmp_path,
     )
@@ -93,7 +92,10 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     assert result["summary"]["checks_total"] == 10
     assert result["summary"]["checks_failed"] == 0
     assert result["status"] == "NUMERICALLY_REPRODUCIBLE"
-    assert result["checks"][-1]["name"] == "Concordancia entre los métodos espectral y de diferencias finitas"
+    assert (
+        result["checks"][-1]["name"]
+        == "Concordancia entre los métodos espectral y de diferencias finitas"
+    )
     assert result["checks"][-1]["status"] == "PASS"
     assert "operations" in result
     assert "trajectory_metrics" in result
@@ -103,13 +105,15 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
 
 def test_candidate_verification_rejects_failed_initial_audit(tmp_path):
     result = verify_candidate(
-        n=8, viscosity=0.01, dt=0.0005, final_time=0.002,
+        n=8,
+        viscosity=0.01,
+        dt=0.0005,
+        final_time=0.002,
         initial_report={"summary": {"numerical_status": "FAIL"}},
         output_dir=tmp_path,
     )
     assert result["status"] == "REJECTED"
     assert len(result["checks"]) == 1
-
 
 
 def test_extendable_candidate_stream_is_reproducible_and_not_limited_to_27():
@@ -179,6 +183,9 @@ def test_candidate_verification_rejects_independent_solver_disagreement(tmp_path
         output_dir=tmp_path,
     )
     agreement = result["checks"][-1]
-    assert agreement["name"] == "Concordancia entre los m\u00e9todos espectral y de diferencias finitas"
+    assert (
+        agreement["name"]
+        == "Concordancia entre los m\u00e9todos espectral y de diferencias finitas"
+    )
     assert agreement["status"] == "FAIL"
     assert result["status"] == "INCONCLUSIVE_OR_REJECTED"

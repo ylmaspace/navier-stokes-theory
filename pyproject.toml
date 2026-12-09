@@ -3,13 +3,13 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ylma-navier-stokes-theory"
+name = "navier-stokes-lab"
 version = "0.2.0"
 description = "CPU-first reproducible research laboratory for 3D incompressible Navier-Stokes"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
-authors = [{name = "YLMA Space"}]
+authors = [{name = "Jorge López Susín"}]
 dependencies = ["numpy>=1.26,<2.3"]
 
 [project.optional-dependencies]

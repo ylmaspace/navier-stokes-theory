@@ -1,4 +1,4 @@
-# Install the project first with: python -m pip install -e ".[dev]"
-pyinstaller>=6.10
+# Development and validation tools.
+# Install the application with: python -m pip install -e ".[dev]"
 pytest>=8.0
 ruff>=0.6

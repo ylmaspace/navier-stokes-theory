@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite the repository."
-title: "YLMA Space Navier-Stokes Theory Lab"
+title: "Navier-Stokes Lab"
 authors:
-  - family-names: "YLMA Space"
+  - family-names: "Jorge L?pez Sus?n"
 version: 0.1.0
 date-released: 2026-12-08
 url: "https://github.com/ylmaspace/navier-stokes-theory"

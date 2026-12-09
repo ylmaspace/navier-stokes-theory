@@ -1,6 +1,6 @@
 # Navier–Stokes Theory Lab
 
-## Ejecutar el motor de investigación de YLMA
+## Ejecutar el motor de investigación de Navier-Stokes Lab
 
 En Windows, prepara el entorno una sola vez:
 
