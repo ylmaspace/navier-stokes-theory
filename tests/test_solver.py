@@ -87,6 +87,11 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     )
     assert result["checks"][0]["status"] == "PASS"
     assert result["checks"][1]["status"] == "PASS"
+    assert result["summary"]["checks_total"] == 7
+    assert result["summary"]["checks_failed"] == 0
+    assert result["status"] == "NUMERICALLY_REPRODUCIBLE"
+    assert "operations" in result
+    assert "trajectory_metrics" in result
     assert (tmp_path / "verification_report.json").exists()
     assert (tmp_path / "verification_report.md").exists()
 
