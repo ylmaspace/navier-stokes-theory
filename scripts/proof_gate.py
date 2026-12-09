@@ -122,8 +122,11 @@ def evaluate(manifest_path: Path) -> dict:
     if not isinstance(obligations, list):
         blockers.append("proof_obligations must be a JSON array.")
         obligations = []
-    open_obligations = [x.get("id", "unknown") for x in obligations
-                        if not isinstance(x, dict) or x.get("status") != "CLOSED_WITH_EVIDENCE"]
+    open_obligations = [
+        item.get("id", "unknown") if isinstance(item, dict) else "invalid-entry"
+        for item in obligations
+        if not isinstance(item, dict) or item.get("status") != "CLOSED_WITH_EVIDENCE"
+    ]
     if open_obligations:
         blockers.append("Open mathematical proof obligations: " + ", ".join(open_obligations) + ".")
     reviews = manifest.get("independent_reviews", [])
