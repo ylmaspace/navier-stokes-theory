@@ -152,12 +152,34 @@ class SpectralNavierStokes3D:
         dt = _finite_positive("dt", dt)
         u0 = self._require_state()
         k1 = self._rhs(u0)
-        k2 = self._rhs(u0 + 0.5 * dt * k1)
-        k3 = self._rhs(u0 + 0.5 * dt * k2)
-        k4 = self._rhs(u0 + dt * k3)
+        if not np.all(np.isfinite(k1)):
+            raise FloatingPointError("non-finite RK4 stage k1")
+        stage2 = u0 + 0.5 * dt * k1
+        if not np.all(np.isfinite(stage2)):
+            raise FloatingPointError("non-finite RK4 intermediate state stage2")
+        k2 = self._rhs(stage2)
+        if not np.all(np.isfinite(k2)):
+            raise FloatingPointError("non-finite RK4 stage k2")
+        stage3 = u0 + 0.5 * dt * k2
+        if not np.all(np.isfinite(stage3)):
+            raise FloatingPointError("non-finite RK4 intermediate state stage3")
+        k3 = self._rhs(stage3)
+        if not np.all(np.isfinite(k3)):
+            raise FloatingPointError("non-finite RK4 stage k3")
+        stage4 = u0 + dt * k3
+        if not np.all(np.isfinite(stage4)):
+            raise FloatingPointError("non-finite RK4 intermediate state stage4")
+        k4 = self._rhs(stage4)
+        if not np.all(np.isfinite(k4)):
+            raise FloatingPointError("non-finite RK4 stage k4")
         updated = u0 + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
-        self.velocity_hat = self._project(updated)
-        self.velocity_hat *= self.dealias[None, :, :, :]
+        if not np.all(np.isfinite(updated)):
+            raise FloatingPointError("non-finite RK4 updated state")
+        projected = self._project(updated)
+        projected *= self.dealias[None, :, :, :]
+        if not np.all(np.isfinite(projected)):
+            raise FloatingPointError("non-finite projected RK4 state")
+        self.velocity_hat = projected
 
     def diagnostics(self, time: float, dt: float | None = None) -> Diagnostics:
         time = float(time)
