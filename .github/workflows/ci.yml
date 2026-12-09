@@ -61,7 +61,8 @@ jobs:
           python -m ruff format --check src tests scripts run_desktop.py
           python -m ruff check src tests scripts
       - name: Test
-        run: python -m compileall -q src tests scripts
+        run: |
+          python -m compileall -q src tests scripts
           python -m pytest -q
       - name: Build Windows executable
         run: |
