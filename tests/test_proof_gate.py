@@ -1,4 +1,4 @@
-from navier_stokes import proof_gate
+from scripts import proof_gate
 
 
 def test_proof_gate_strips_comments_before_proof_hole_scan():
