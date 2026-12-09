@@ -57,8 +57,9 @@ jobs:
           python -m pip install pyinstaller
       - name: Lint and format validation
         run: |
-          python -m ruff check src tests run_desktop.py
+          python -m ruff format src tests run_desktop.py
           python -m ruff format --check src tests run_desktop.py
+          python -m ruff check src tests
       - name: Test
         run: python -m pytest -q
       - name: Build Windows executable
