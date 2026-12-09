@@ -127,6 +127,7 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         "- Independent reference: centered finite differences, discrete pressure projection, Heun RK2.",
         "- Current baseline: unforced Taylor-Green initial data.",
         "- Finite grids and finite time intervals; no rigorous continuum error bounds.",
+        "- A separate finite-difference/Heun reference solver cross-checks selected trajectories; it is not independently certified.",
         "- Forced alternatives C/D are not implemented by this engine.", "",
         "## Overall research summary", "",
     ]
@@ -234,13 +235,14 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
             lines.append("")
     lines += [
         "## How the research engine operates", "",
-        "1. It selects the next configuration from the finite, documented experiment plan.",
+        "1. It selects the next reproducible configuration from an extendable Halton low-discrepancy sequence.",
         "2. It executes the first-stage audit and records every check and threshold.",
         "3. If any screening check fails, the candidate is rejected and the engine advances.",
         "4. If every screening check passes, the candidate is labelled PROMISING and escalated.",
-        "5. The deeper battery repeats fresh runs, refines the time step, and tracks finite-state,",
-        "   incompressibility, kinetic-energy and viscous-dissipation diagnostics at each step.",
-        "6. All reports are retained as Markdown and JSON for reproducibility and review.", "",
+        "5. The deeper battery repeats fresh runs, refines the time step, and cross-checks",
+        "   trajectories with a separate centered finite-difference/Heun reference solver.",
+        "6. All reports are retained as Markdown and JSON for reproducibility and review.",
+        "7. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.", "",
         "## What would be required for a genuine Millennium solution", "",
         "A genuine result must prove one exact official Clay alternative with a gap-free",
         "mathematical argument covering the full continuum problem and all required hypotheses.",
@@ -311,7 +313,7 @@ class ResearchEngine:
             self.results = payload.get("results", [])
             self.run_dir = root / payload["run_dir"]
             print(
-                f"[RESUME] Checkpoint recuperado: {len(self.results)}/{maximum} candidatos "
+                f"[RESUME] Checkpoint recuperado: {len(self.results)}/{maximum if maximum is not None else '∞'} candidatos "
                 f"completados. Run ID: {self.run_id}"
             )
         else:
@@ -439,7 +441,7 @@ class ResearchEngine:
             self.completed = len(self.results)
             self._save_checkpoint("RUNNING")
             print(
-                f"[RESULT] {index}/{self.maximum} | Audit: {item['initial_audit_status']} | "
+                f"[RESULT] {index}/{self.maximum if self.maximum is not None else '∞'} | Audit: {item['initial_audit_status']} | "
                 f"Verificación: {item['verification_status']} | Estado: {item['status']}"
             )
             if self.stop_event.is_set():
@@ -451,7 +453,7 @@ class ResearchEngine:
         self._heartbeat_stop.set()
         passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
         print(f"[CHECKPOINT] Guardado: {workspace_root() / CHECKPOINT_PATH}")
-        print(f"[SUMMARY] {len(self.results)}/{self.maximum} candidatos procesados.")
+        print(f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} candidatos procesados.")
         escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
         print(f"[SUMMARY] {escalated} candidatos prometedores enviados a verificación profunda.")
         print(f"[SUMMARY] {passed} superaron la batería numérica configurada.")
