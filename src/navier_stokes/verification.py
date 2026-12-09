@@ -147,15 +147,15 @@ def verify_candidate(
     out.mkdir(parents=True, exist_ok=True)
     checks: list[dict] = []
     operations = [
-        "1. Confirm the first-stage spectral audit passed.",
-        "2. Repeat the spectral initial-value problem from fresh solver instances.",
-        "3. Compare spectral solutions at dt, dt/2 and dt/4.",
-        "4. Inspect every spectral time step for finite Fourier coefficients.",
-        "5. Track spectral incompressibility, kinetic energy and viscous dissipation.",
-        "6. Run an independent second-order finite-difference solver with Heun RK2.",
-        "7. Check the independent solver against the exact semi-discrete decaying shear mode.",
-        "8. Run Taylor-Green data through the independent solver and track divergence and finiteness.",
-        "9. Preserve solver identities, configuration, metrics, and thresholds in JSON/Markdown.",
+        "1. Confirmar que la auditoría espectral preliminar se ha superado.",
+        "2. Repetir el problema espectral desde instancias nuevas del método numérico.",
+        "3. Comparar las soluciones espectrales con dt, dt/2 y dt/4.",
+        "4. Comprobar que los coeficientes de Fourier son finitos en cada paso temporal.",
+        "5. Registrar la incompresibilidad, la energía cinética y la disipación viscosa.",
+        "6. Ejecutar un método independiente de diferencias finitas de segundo orden con Heun RK2.",
+        "7. Contrastar el método independiente con el modo de cizalladura semidiscreto de solución exacta.",
+        "8. Ejecutar los datos de Taylor–Green con el método independiente y registrar divergencia y finitud.",
+        "9. Guardar la identidad de los métodos, la configuración, las métricas y los criterios en JSON y Markdown.",
     ]
 
     audit_passed = initial_report.get("summary", {}).get("numerical_status") == "PASS"
@@ -222,7 +222,7 @@ def verify_candidate(
         {key: metrics["all_states_finite"] for key, metrics in zip(
             ("base", "repeat", "dt", "dt_half", "dt_quarter"), trajectories
         )},
-        "all Fourier states finite; every requested step completed",
+        "todos los estados de Fourier son finitos y se han completado todos los pasos",
         "Inspect every computed Fourier state in all repeated and refined trajectories.",
     )
 
@@ -231,7 +231,7 @@ def verify_candidate(
     )
     _add_check(
         checks, "Incompresibilidad espectral durante las trayectorias", max_divergence < 1e-9,
-        max_divergence, "maximum divergence RMS < 1e-9",
+        max_divergence, "divergencia RMS máxima < 1e-9",
         "Record divergence RMS after every step in dt, dt/2 and dt/4 trajectories.",
     )
 
@@ -240,7 +240,7 @@ def verify_candidate(
     )
     _add_check(
         checks, "Monotonía de energía cinética espectral sin forzamiento", max_energy_increase <= 1e-11,
-        max_energy_increase, "maximum one-step energy increase <= 1e-11",
+        max_energy_increase, "aumento máximo de energía en un paso <= 1e-11",
         "Track kinetic energy at every time step; this is a finite-run diagnostic.",
     )
 
@@ -250,7 +250,7 @@ def verify_candidate(
     )
     _add_check(
         checks, "Identidad de disipación viscosa espectral", max_identity_residual < 1e-8,
-        max_identity_residual, "maximum relative residual < 1e-8",
+        max_identity_residual, "residuo relativo máximo < 1e-8",
         "Check viscous dissipation = 2*nu*enstrophy at every recorded step.",
     )
 
@@ -287,7 +287,7 @@ def verify_candidate(
         checks, "Concordancia entre los métodos espectral y de diferencias finitas",
         math.isfinite(solver_difference) and solver_difference < 1e-3,
         solver_difference,
-        "relative L2 difference < 1e-3 for this finite-grid benchmark",
+        "diferencia L2 relativa < 1e-3 en esta prueba de malla finita",
         "Compare the final velocity fields from two different spatial discretizations "
         "and time integrators, using identical initial data, viscosity, time step, and final time.",
     )
@@ -338,11 +338,11 @@ def _write_report(out: Path, result: dict) -> None:
     json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     lines = [
         "# Informe de verificación de la investigación", "",
-        f"- Status: **{result.get('status', 'UNKNOWN')}**",
-        f"- Generated UTC: {result.get('generated_utc', 'unknown')}",
+        f"- Estado: **{result.get('status', 'DESCONOCIDO')}**",
+        f"- Fecha de generación (UTC): {result.get('generated_utc', 'desconocida')}",
     ]
     if "configuration" in result:
-        lines.append(f"- Configuration: `{json.dumps(result['configuration'], ensure_ascii=False)}`")
+        lines.append(f"- Configuración: `{json.dumps(result['configuration'], ensure_ascii=False)}`")
     if result.get("solver_independence"):
         lines += ["", "## Independencia de los métodos numéricos", "",
                   json.dumps(result["solver_independence"], ensure_ascii=False), ""]
@@ -354,11 +354,11 @@ def _write_report(out: Path, result: dict) -> None:
     ]
     for check in result.get("checks", []):
         lines.append(
-            "| " + check["name"] + " | " + check["status"] + " | "
+            "| " + check["name"] + " | " + ("SUPERADA" if check["status"] == "PASS" else "FALLIDA") + " | "
             + json.dumps(check["value"], ensure_ascii=False) + " | " + check["threshold"] + " |"
         )
         lines.append("")
-        lines.append("**Operation:** " + check.get("operation", "Not recorded."))
+        lines.append("**Operación realizada:** " + check.get("operation", "No registrada."))
     lines += ["", "## Comprobaciones realizadas", ""]
     lines.extend("- " + item for item in result.get("operations", []))
     if result.get("trajectory_metrics"):
