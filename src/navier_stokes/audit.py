@@ -150,17 +150,17 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     lines = ["# " + report["title"], "",
              "- Fecha de generación (UTC): " + report["generated_utc"],
              "- Resultado numérico: " + report["summary"]["numerical_status"] +
-             " (" + str(passed) + "/" + str(len(checks)) + " checks passed)",
+             " (" + str(passed) + "/" + str(len(checks)) + " comprobaciones superadas)",
              "- Estado de resolución del problema del milenio: NO ESTABLECIDO", "",
              "| Comprobación | Resultado | Valor | Criterio |", "|---|---|---|---|"]
     for item in checks:
         lines.append("| " + item["name"] + " | " + ("SUPERADA" if item["status"] == "PASS" else "FALLIDA") + " | " +
                      json.dumps(item["value"], ensure_ascii=False) + " | " + item["threshold"] + " |")
     lines += ["", "## Alternativas del problema del milenio", "",
-              "- A — unforced whole-space global smoothness: NOT PROVEN",
-              "- B — unforced periodic global smoothness: NOT PROVEN",
-              "- C — forced whole-space breakdown: NOT IMPLEMENTED OR PROVEN",
-              "- D — forced periodic breakdown: NOT IMPLEMENTED OR PROVEN", "",
+              "- A — regularidad global sin forzamiento en todo el espacio: NO DEMOSTRADA",
+              "- B — regularidad global periódica sin forzamiento: NO DEMOSTRADA",
+              "- C — pérdida de regularidad con forzamiento en todo el espacio: NO IMPLEMENTADA NI DEMOSTRADA",
+              "- D — pérdida de regularidad periódica con forzamiento: NO IMPLEMENTADA NI DEMOSTRADA", "",
               report["Clay_alternatives"]["reason"], "",
               "## Condiciones del proceso del premio", "",
               "- Publicación válida: no evaluada por este programa.",
@@ -170,15 +170,15 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
               "## Interpretación", "", report["interpretation"], "",
               "## Reproducibilidad", "",
               "- Python: " + report["python"], "- NumPy: " + report["numpy"],
-              "- Platform: " + report["platform"],
-              "- Configuration: " + json.dumps(report["configuration"], ensure_ascii=False), ""]
+              "- Plataforma: " + report["platform"],
+              "- Configuración: " + json.dumps(report["configuration"], ensure_ascii=False), ""]
     md_path.write_text("\n".join(lines), encoding="utf-8")
     report["artifacts"] = {"markdown": str(md_path), "json": str(json_path)}
     return report
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run numerical and Clay-scope audit.")
+    parser = argparse.ArgumentParser(description="Ejecutar una auditoría numérica y del alcance del problema de Clay.")
     parser.add_argument("--n", type=int, default=8)
     parser.add_argument("--nu", type=float, default=0.01)
     parser.add_argument("--dt", type=float, default=0.0005)
@@ -187,8 +187,8 @@ def main():
     args = parser.parse_args()
     report = run_audit(args.n, args.nu, args.dt, args.final_time, args.output_dir)
     print(json.dumps(report["summary"], indent=2))
-    print("Markdown report: " + report["artifacts"]["markdown"])
-    print("JSON report: " + report["artifacts"]["json"])
+    print("Informe Markdown: " + report["artifacts"]["markdown"])
+    print("Informe JSON: " + report["artifacts"]["json"])
     if report["summary"]["numerical_status"] != "PASS":
         raise SystemExit(1)
 
