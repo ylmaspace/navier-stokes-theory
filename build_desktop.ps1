@@ -12,13 +12,13 @@ if ($LASTEXITCODE -ne 0) { throw "Project installation failed" }
 & $Python -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "Engine dependencies installation failed" }
 
-& $Python -m ruff format src tests run_desktop.py
+& $Python -m ruff format src tests scripts run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Ruff formatting failed" }
-& $Python -m ruff format --check src tests run_desktop.py
+& $Python -m ruff format --check src tests scripts run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Ruff format verification failed" }
-& $Python -m ruff check src tests
+& $Python -m ruff check src tests scripts
 if ($LASTEXITCODE -ne 0) { throw "Ruff checks failed" }
-& $Python -m compileall -q src tests run_desktop.py
+& $Python -m compileall -q src tests scripts run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Python compilation failed" }
 & $Python -m pytest -q
 if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
