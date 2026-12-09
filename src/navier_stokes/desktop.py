@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
 import threading
 import uuid
 from datetime import UTC, datetime
-from itertools import product
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from .audit import run_audit
+from .experiment_plan import build_candidate_matrix
 
 APP_NAME = "YLMA Navier-Stokes Lab"
 REPORT_ROOT = Path("reports")
@@ -29,52 +30,75 @@ DOSSIER_PATH = REPORT_ROOT / "millennium_prize_dossier.md"
 
 
 def repo_root() -> Path:
-    return Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
+    """Return the source checkout root, independent of the process working directory."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[2]
+
+
+def workspace_root() -> Path:
+    """Use a writable per-user directory for packaged-app reports and experiment data."""
+    if getattr(sys, "frozen", False):
+        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        root = local / "YLMA" / "NavierStokesLab"
+    else:
+        root = repo_root()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
 
 
 def write_sweep_summary(run_dir: Path, results: list[dict]) -> None:
+    """Atomically refresh a human- and machine-readable checkpoint for a sweep."""
     run_dir.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(results, key=lambda item: item.get("index", 0))
     payload = {
         "generated_utc": datetime.now(UTC).isoformat(),
-        "candidate_count": len(results),
-        "interpretation": "Finite numerical experiment ranking only; not a continuum proof.",
-        "results": results,
+        "candidate_count": len(ordered),
+        "completed_count": len(ordered),
+        "interpretation": (
+            "Finite numerical experiment checks only; no continuum proof or global optimum."
+        ),
+        "results": ordered,
     }
-    (run_dir / "research_summary.json").write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    ranked = sorted(
-        results,
-        key=lambda x: x.get("checks_passed", 0) / max(x.get("checks_total", 1), 1),
-        reverse=True,
-    )
+    json_path = run_dir / "research_summary.json"
+    json_tmp = json_path.with_suffix(".json.tmp")
+    json_tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    json_tmp.replace(json_path)
+
     lines = [
         "# YLMA Navier-Stokes — Research sweep", "",
         f"- Generated UTC: {payload['generated_utc']}",
-        f"- Candidate runs: {len(results)}",
+        f"- Completed candidates: {len(ordered)}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
-        "| Rank | N | nu | dt | Checks | Status |",
+        "| Candidate | N | nu | dt | Checks | Status |",
         "|---:|---:|---:|---:|---:|---|",
     ]
-    for rank, item in enumerate(ranked, 1):
+    for item in ordered:
         lines.append(
-            f"| {rank} | {item['n']} | {item['nu']} | {item['dt']} | "
-            f"{item.get('checks_passed', 0)}/{item.get('checks_total', 0)} | "
-            f"{item.get('status', 'UNKNOWN')} |"
+            f"| {item.get('index', '?')} | {item.get('n', '—')} | {item.get('nu', '—')} | "
+            f"{item.get('dt', '—')} | {item.get('checks_passed', 0)}/"
+            f"{item.get('checks_total', 0)} | {item.get('status', 'UNKNOWN')} |"
         )
     lines += [
-        "", "## Limitations", "",
-        "This ranking compares selected finite-grid experiments only. It does not identify a "
-        "perfect parameter set and cannot establish global regularity, uniqueness, or blow-up. "
-        "The current solver does not implement forced alternatives C/D.", "",
+        "", "## Interpretation", "",
+        "The experiment matrix is a reproducible sample of finite configurations. "
+        "Pass/fail checks are validation gates, not an optimization objective. "
+        "A tie or a PASS does not identify a mathematically optimal parameter set.", "",
+        "## Limitations", "",
+        "These runs cannot establish global regularity, uniqueness, or blow-up. "
+        "The current solver does not implement forced alternatives C/D and supplies "
+        "no rigorous continuum error bounds.", "",
     ]
-    (run_dir / "research_summary.md").write_text("\n".join(lines), encoding="utf-8")
+    md_path = run_dir / "research_summary.md"
+    md_tmp = md_path.with_suffix(".md.tmp")
+    md_tmp.write_text("\n".join(lines), encoding="utf-8")
+    md_tmp.replace(md_path)
 
 
 def generate_millennium_dossier(root: Path | None = None) -> Path:
     """Create an honest evidence index; never label numerical output as a proof."""
-    root = root or repo_root()
+    root = root or workspace_root()
     research = root / RESEARCH_ROOT
     runs = []
     if research.exists():
@@ -149,20 +173,21 @@ class ResearchWorker(QThread):
 
     def pause(self) -> None:
         self._pause.clear()
-        self.state.emit("PAUSED")
 
     def resume(self) -> None:
         self._pause.set()
-        self.state.emit("RUNNING")
 
     def stop(self) -> None:
         self._stop.set()
         self._pause.set()
 
     def checkpoint(self) -> bool:
-        while not self._pause.wait(0.2):
-            if self._stop.is_set():
-                return False
+        if not self._pause.is_set():
+            self.state.emit("PAUSED")
+            while not self._pause.wait(0.2):
+                if self._stop.is_set():
+                    return False
+            self.state.emit("RUNNING")
         return not self._stop.is_set()
 
     def run_quality(self) -> bool:
@@ -173,9 +198,14 @@ class ResearchWorker(QThread):
             )
             return True
         commands = [
-            ("Ruff", [sys.executable, "-m", "ruff", "check", "."]),
-            ("Ruff format", [sys.executable, "-m", "ruff", "format", "--check", "."]),
-            ("Python compile", [sys.executable, "-m", "compileall", "-q", "src", "tests"]),
+            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests", "run_desktop.py"]),
+            ("Ruff format", [
+                sys.executable, "-m", "ruff", "format", "--check",
+                "src", "tests", "run_desktop.py",
+            ]),
+            ("Python compile", [
+                sys.executable, "-m", "compileall", "-q", "src", "tests", "run_desktop.py",
+            ]),
             ("Pytest", [sys.executable, "-m", "pytest", "-v"]),
             ("Git diff check", ["git", "diff", "--check"]),
         ]
@@ -194,33 +224,35 @@ class ResearchWorker(QThread):
                     self.log.emit("[STOP] Quality gate failed; sweep not started.")
                     return False
             except FileNotFoundError as exc:
-                self.log.emit(f"[SKIP] {label}: {exc}")
+                self.log.emit(f"[FAIL] Required quality tool unavailable for {label}: {exc}")
+                return False
         return True
 
     def run_sweep(self) -> None:
-        all_candidates = list(product(
-            (8, 16, 24), (0.005, 0.01, 0.02), (0.000125, 0.00025, 0.0005)
-        ))
-        candidates = all_candidates[:max(1, min(int(self.max_candidates), len(all_candidates)))]
+        all_candidates = build_candidate_matrix(27)
+        candidates = build_candidate_matrix(self.max_candidates)
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
-        run_dir = repo_root() / RESEARCH_ROOT / run_id
+        run_dir = workspace_root() / RESEARCH_ROOT / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
-        self.log.emit(f"[INIT] Deterministic sweep: {len(candidates)}/{len(all_candidates)} candidates.")
         self.log.emit(
-            "[SCOPE] Periodic unforced Taylor-Green only. Ranking finite experiments; "
-            "not searching for a proof."
+            f"[INIT] Balanced deterministic sweep: {len(candidates)}/{len(all_candidates)} candidates."
         )
+        self.log.emit(
+            "[SCOPE] Periodic unforced Taylor-Green only. The sample spans the configured "
+            "resolution/viscosity/time-step grid; it does not search for a proof."
+        )
+        write_sweep_summary(run_dir, self.results)
         for index, (n, nu, dt) in enumerate(candidates, 1):
             if not self.checkpoint():
                 self.log.emit("[STOP] Sweep interrupted by user.")
                 break
-            self.state.emit("RUNNING")
             self.progress.emit(index - 1, len(candidates))
             self.log.emit(f"[RUN {index}/{len(candidates)}] N={n}, nu={nu}, dt={dt}, T=0.002")
             output_dir = run_dir / f"candidate_{index:03d}"
             try:
-                report = run_audit(n=n, viscosity=nu, dt=dt, final_time=0.002,
-                                   output_dir=output_dir)
+                report = run_audit(
+                    n=n, viscosity=nu, dt=dt, final_time=0.002, output_dir=output_dir
+                )
                 summary = report["summary"]
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
@@ -228,30 +260,28 @@ class ResearchWorker(QThread):
                     "checks_failed": summary["checks_failed"],
                     "checks_total": summary["checks_total"],
                     "status": summary["numerical_status"],
-                    "report_dir": str(output_dir.relative_to(repo_root())),
+                    "report_dir": str(output_dir.relative_to(workspace_root())),
                 }
             except Exception as exc:
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
-                    "status": "ERROR", "error": str(exc),
+                    "status": "ERROR", "error": f"{type(exc).__name__}: {exc}",
                 }
             self.results.append(item)
+            write_sweep_summary(run_dir, self.results)
             self.candidate.emit(item)
             self.log.emit(
                 f"[{item['status']}] {item['checks_passed']}/{item['checks_total']} checks"
             )
             self.progress.emit(index, len(candidates))
-        write_sweep_summary(run_dir, self.results)
+        passed = sum(item["status"] == "PASS" for item in self.results)
+        not_passed = len(self.results) - passed
         self.log.emit(f"[SUMMARY] {run_dir / 'research_summary.md'}")
-        if self.results:
-            best = max(self.results, key=lambda x: x.get("checks_passed", 0) /
-                       max(x.get("checks_total", 1), 1))
-            self.log.emit(
-                f"[RANKING] Best finite-run score: N={best['n']}, nu={best['nu']}, "
-                f"dt={best['dt']} ({best.get('checks_passed', 0)}/{best.get('checks_total', 0)}). "
-                "Not a mathematically optimal solution."
-            )
+        self.log.emit(
+            f"[RESULT] {passed} candidate(s) passed all configured checks; "
+            f"{not_passed} did not. No unique optimum is inferred from pass/fail gates."
+        )
 
     def run_single_audit(self) -> None:
         args = {
@@ -259,7 +289,7 @@ class ResearchWorker(QThread):
             "viscosity": self.audit_args.get("nu", 0.01),
             "dt": self.audit_args.get("dt", 0.0005),
             "final_time": self.audit_args.get("final_time", 0.002),
-            "output_dir": repo_root() / REPORT_ROOT / "manual_audit",
+            "output_dir": workspace_root() / REPORT_ROOT / "manual_audit",
         }
         report = run_audit(**args)
         self.log.emit(json.dumps(report["summary"], indent=2))
@@ -290,6 +320,7 @@ class LabWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.resize(1360, 860)
         self.worker: ResearchWorker | None = None
+        workspace_root()
         self.build_ui()
         self.refresh_reports()
         self.append("YLMA NAVIER-STOKES LAB — ready.")
@@ -405,6 +436,7 @@ class LabWindow(QMainWindow):
         split = QSplitter()
         self.report_list = QListWidget()
         self.report_preview = QTextBrowser()
+        self.report_preview.setOpenExternalLinks(False)
         split.addWidget(self.report_list)
         split.addWidget(self.report_preview)
         split.setSizes([320, 900])
@@ -485,18 +517,21 @@ class LabWindow(QMainWindow):
         if verb == "report" and len(words) > 1 and words[1] == "dossier":
             self.generate_dossier()
             return
-        if verb == "navierlab" and "-init" in words:
-            maximum = 12
-            if "--max" in words:
-                try:
-                    maximum = int(parts[words.index("--max") + 1])
-                except (ValueError, IndexError):
-                    self.append("[COMMAND ERROR] Syntax: NavierLab -init --max 12")
-                    return
-            if not 1 <= maximum <= 27:
-                self.append("[COMMAND ERROR] --max must be between 1 and 27.")
-                return
-            self.start_worker("sweep", maximum)
+        if verb == "navierlab":
+            parser = argparse.ArgumentParser(prog="NavierLab", add_help=False)
+            parser.add_argument("-init", action="store_true")
+            parser.add_argument("--max", type=int, default=12)
+            try:
+                args, unknown = parser.parse_known_args(parts[1:])
+                if unknown:
+                    raise ValueError(f"Unknown option(s): {' '.join(unknown)}")
+                if not args.init:
+                    raise ValueError("Use NavierLab -init [--max 1..27].")
+                if not 1 <= args.max <= 27:
+                    raise ValueError("--max must be between 1 and 27.")
+                self.start_worker("sweep", args.max)
+            except (ValueError, SystemExit) as exc:
+                self.append(f"[COMMAND ERROR] {exc}")
             return
         if verb == "run" and len(words) > 1:
             if words[1] in {"all", "quality"}:
@@ -567,30 +602,64 @@ class LabWindow(QMainWindow):
 
     def refresh_reports(self) -> None:
         self.report_list.clear()
-        root = repo_root() / REPORT_ROOT
+        root = workspace_root() / REPORT_ROOT
         if root.exists():
-            for path in sorted(root.glob("**/*.md"), key=lambda p: p.stat().st_mtime, reverse=True):
-                self.report_list.addItem(str(path.relative_to(repo_root())))
+            paths = []
+            for path in root.rglob("*.md"):
+                try:
+                    if path.is_file() and not path.is_symlink():
+                        paths.append(path)
+                except OSError:
+                    continue
+            for path in sorted(paths, key=lambda item: item.stat().st_mtime, reverse=True):
+                self.report_list.addItem(str(path.relative_to(workspace_root())))
 
     def preview_report(self, relative_path: str) -> None:
         if not relative_path:
             return
         try:
-            self.report_preview.setMarkdown(
-                (repo_root() / relative_path).read_text(encoding="utf-8")
-            )
-        except OSError as exc:
+            root = (workspace_root() / REPORT_ROOT).resolve()
+            target = (workspace_root() / relative_path).resolve()
+            if root not in target.parents or target.suffix.lower() != ".md":
+                raise ValueError("Report path is outside the report archive.")
+            self.report_preview.setMarkdown(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
             self.report_preview.setPlainText(f"Could not read report: {exc}")
 
     def generate_dossier(self) -> None:
         try:
-            path = generate_millennium_dossier()
+            path = generate_millennium_dossier(workspace_root())
             self.refresh_reports()
             self.dossier_status.setText("DOSSIER GENERATED — NOT A PROOF; not approved for submission.")
             self.append(f"[DOSSIER] Generated evidence index: {path}")
             self.report_preview.setMarkdown(path.read_text(encoding="utf-8"))
         except OSError as exc:
             QMessageBox.critical(self, "Dossier error", str(exc))
+
+
+    def closeEvent(self, event) -> None:
+        if self.worker and self.worker.isRunning():
+            answer = QMessageBox.question(
+                self,
+                "Research is running",
+                "Stop the current research job and close the application?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            self.worker.stop()
+            if not self.worker.wait(30000):
+                QMessageBox.warning(
+                    self,
+                    "Research still running",
+                    "The current numerical candidate has not finished yet. "
+                    "The application will remain open; close it again when the job stops.",
+                )
+                event.ignore()
+                return
+        event.accept()
 
 
 def main() -> None:
