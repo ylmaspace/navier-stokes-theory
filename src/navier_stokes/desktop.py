@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .audit import run_audit
-from .experiment_plan import build_candidate_matrix
+from .experiment_plan import iter_candidate_stream
 from .verification import verify_candidate
 
 APP_NAME = "YLMA Space - Navier-Stokes Research Engine"
@@ -61,14 +61,14 @@ def print_banner() -> None:
     print()
 
 
-def _write_run_summary(run_dir: Path, results: list[dict], maximum: int, run_id: str) -> None:
+def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, run_id: str) -> None:
     ordered = sorted(results, key=lambda item: item["index"])
     payload = {
         "generated_utc": datetime.now(UTC).isoformat(),
         "run_id": run_id,
         "candidate_count": maximum,
         "completed_count": len(ordered),
-        "remaining_count": max(0, maximum - len(ordered)),
+        "remaining_count": None if maximum is None else max(0, maximum - len(ordered)),
         "interpretation": "Finite numerical checks only; no continuum proof or global optimum.",
         "results": ordered,
     }
@@ -77,7 +77,7 @@ def _write_run_summary(run_dir: Path, results: list[dict], maximum: int, run_id:
         "# YLMA Navier-Stokes — Research sweep", "",
         f"- Run ID: {run_id}",
         f"- Generated UTC: {payload['generated_utc']}",
-        f"- Completed: {len(ordered)}/{maximum}",
+        f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
         "| Candidate | N | nu | dt | Screening | Audit | Verification | Status |",
@@ -264,7 +264,7 @@ class ResearchEngine:
         self.state = "IDLE"
         self.current = "—"
         self.completed = 0
-        self.maximum = 0
+        self.maximum: int | None = 0
         self.started = 0.0
         self.results: list[dict] = []
         self.run_id = ""
@@ -282,13 +282,16 @@ class ResearchEngine:
             rate = self.completed / elapsed * 60 if elapsed else 0.0
             print(
                 f"[STATUS] {self.state} | Candidato: {self.current} | "
-                f"Completados: {self.completed}/{self.maximum} | "
+                f"Completados: {self.completed}/{self.maximum if self.maximum is not None else '∞'} | "
                 f"Ritmo: {rate:.2f} candidatos/min | Tiempo: {elapsed:.1f}s"
             )
 
-    def start_sweep(self, maximum: int, resume: bool = True, fresh: bool = False) -> None:
+    def start_sweep(self, maximum: int | None, resume: bool = True, fresh: bool = False) -> None:
         if self.active():
             print("[BUSY] Ya hay una investigación activa.")
+            return
+        if maximum is not None and (isinstance(maximum, bool) or maximum < 1):
+            print("[ERROR] El presupuesto debe ser positivo o usar --until-stop.")
             return
         root = workspace_root()
         checkpoint = root / CHECKPOINT_PATH
@@ -358,19 +361,20 @@ class ResearchEngine:
 
     def _sweep(self) -> None:
         assert self.run_dir is not None
-        candidates = build_candidate_matrix(self.maximum)
         completed_indices = {item["index"] for item in self.results}
+        total_label = str(self.maximum) if self.maximum is not None else "sin límite (stop/Ctrl+C)"
         print(
-            f"[INFO] Motor en marcha | Plan: {self.maximum} configuraciones | "
+            f"[INFO] Motor en marcha | Presupuesto: {total_label} | "
             f"Recuperadas: {len(completed_indices)}"
         )
-        for index, (n, nu, dt) in enumerate(candidates, 1):
+        for index, (n, nu, dt) in enumerate(iter_candidate_stream(self.maximum), 1):
             if index in completed_indices:
                 continue
             if not self._wait_boundary():
                 break
-            self.current = f"{index}/{self.maximum} | N={n}, nu={nu:g}, dt={dt:g}"
-            print(f"[SIM] [{index}/{self.maximum}] {self.current} | T=0.002")
+            total_label = self.maximum if self.maximum is not None else "∞"
+            self.current = f"{index}/{total_label} | N={n}, nu={nu:.6g}, dt={dt:g}"
+            print(f"[SIM] [{index}/{total_label}] {self.current} | T=0.002")
             output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
                 report = run_audit(
@@ -473,7 +477,7 @@ class ResearchEngine:
                 rate = count / elapsed * 60.0 if elapsed else 0.0
             print(
                 f"[ESTADISTICAS] {rate:.2f} candidatos/min | "
-                f"Completados: {count}/{maximum} | "
+                f"Completados: {count}/{maximum if maximum is not None else '∞'} | "
                 f"En curso: {current} | Estado: {state} | "
                 f"Tiempo: {elapsed:.0f}s"
             )
@@ -582,7 +586,8 @@ class ResearchEngine:
 def help_text() -> None:
     print("""
 COMANDOS DEL MOTOR
-  NavierLab -init --max 12 [--fresh]    Iniciar/reanudar barrido (1..27 candidatos)
+  NavierLab -init --max 500 [--fresh]    Presupuesto finito de experimentos
+  NavierLab -init --until-stop [--fresh] Ejecutar hasta stop/Ctrl+C
   run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002
   run quality                            Ejecutar Ruff, Pytest y compilación
   pause | resume | stop                  Controlar investigación activa
@@ -593,9 +598,10 @@ COMANDOS DEL MOTOR
   help                                   Mostrar ayuda
   exit                                   Salir (checkpoint conservado)
 
---max es el número de configuraciones de prueba (1..27), no una garantía de solución.
-Si un candidato falla el filtro inicial, el motor lo registra y pasa al siguiente.
-Si supera el filtro, ejecuta la batería de verificación profunda.
+--max no tiene un límite artificial de 27; la secuencia determinista puede ampliarse.
+--until-stop ejecuta la secuencia hasta recibir stop/Ctrl+C (vigila recursos y tiempo).
+Los candidatos son configuraciones numéricas, no hipótesis matemáticas ni pruebas.
+Si falla el filtro inicial, pasa al siguiente; si lo supera, activa la verificación profunda.
 Ctrl+C solicita una parada segura. La pausa se aplica al terminar el candidato actual.
 """)
 
@@ -628,7 +634,8 @@ def dispatch(engine: ResearchEngine, command: str) -> bool:
     elif verb == "navierlab":
         parser = argparse.ArgumentParser(prog="NavierLab", add_help=False)
         parser.add_argument("-init", action="store_true")
-        parser.add_argument("--max", type=int, default=12)
+        parser.add_argument("--max", type=int, default=100)
+        parser.add_argument("--until-stop", action="store_true")
         parser.add_argument("--fresh", action="store_true")
         try:
             args, unknown = parser.parse_known_args(parts[1:])
@@ -636,9 +643,12 @@ def dispatch(engine: ResearchEngine, command: str) -> bool:
                 raise ValueError(f"Opciones desconocidas: {' '.join(unknown)}")
             if not args.init:
                 raise ValueError("Sintaxis: NavierLab -init --max 12 [--fresh]")
-            if not 1 <= args.max <= 27:
-                raise ValueError("--max debe estar entre 1 y 27.")
-            engine.start_sweep(args.max, resume=not args.fresh, fresh=args.fresh)
+            if args.max < 1:
+                raise ValueError("--max debe ser un entero positivo.")
+            if args.until_stop and "--max" in parts:
+                raise ValueError("Usa --until-stop o --max, no ambos.")
+            budget = None if args.until_stop else args.max
+            engine.start_sweep(budget, resume=not args.fresh, fresh=args.fresh)
         except (ValueError, SystemExit) as exc:
             print(f"[COMMAND ERROR] {exc}")
     elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "quality":
