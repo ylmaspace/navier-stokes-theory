@@ -49,17 +49,17 @@ def atomic_json(path: Path, payload: dict) -> None:
 
 def print_banner() -> None:
     print("=" * 62)
-    print("  YLMA Space - Navier-Stokes Research Engine [v1]")
+    print("  YLMA SPACE — LABORATORIO NAVIER–STOKES [v2]")
     print("=" * 62)
-    print("[INFO] Solver principal: Fourier pseudo-spectral 3D / RK4")
-    print("[INFO] Referencia independiente: diferencias finitas 3D / Heun RK2")
-    print("[INFO] Modelo inicial: periódico, no forzado, Taylor-Green")
-    print("[INFO] Exploración: secuencia Halton reproducible + presupuesto ampliable")
-    print(f"[INFO] Carpeta de trabajo: {workspace_root()}")
-    print(f"[INFO] Checkpoint: {workspace_root() / CHECKPOINT_PATH}")
+    print("[SISTEMA] Motor principal: Fourier pseudo-spectral 3D / RK4")
+    print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
+    print("[SISTEMA] Modelo actual: periódico, no forzado, Taylor-Green")
+    print("[SISTEMA] Exploración: secuencia Halton reproducible + presupuesto ampliable")
+    print(f"[CARPETA] Datos e informes: {workspace_root()}")
+    print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
     print("[INFO] Ctrl+C solicita parada segura; el progreso se conserva.")
-    print("[WARN] Evidencia numérica finita NO equivale a una demostración matemática.")
-    print("[READY] Motor inicializado. Escribe 'help' para ver los comandos.")
+    print("[AVISO] Los resultados numéricos no constituyen una demostración matemática.")
+    print("")
     print()
 
 
@@ -299,8 +299,8 @@ class ResearchEngine:
             rate = self.completed / elapsed * 60 if elapsed else 0.0
             print(
                 f"[STATUS] {self.state} | Candidato: {self.current} | "
-                f"Completados: {self.completed}/{self.maximum if self.maximum is not None else '∞'} | "
-                f"Ritmo: {rate:.2f} candidatos/min | Tiempo: {elapsed:.1f}s"
+                f"Completadas: {self.completed}/{self.maximum if self.maximum is not None else '∞'} | "
+                f"Ritmo: {rate:.2f} investigaciones/min | Tiempo: {elapsed:.1f}s"
             )
 
     def start_sweep(self, maximum: int | None, resume: bool = True, fresh: bool = False) -> None:
@@ -402,7 +402,7 @@ class ResearchEngine:
                 break
             total_label = self.maximum if self.maximum is not None else "∞"
             self.current = f"{index}/{total_label} | N={n}, nu={nu:.6g}, dt={dt:g}"
-            print(f"[SIM] [{index}/{total_label}] {self.current} | T=0.002")
+            print(f"[SIMULACIÓN] [{index}/{total_label}] {self.current} | T=0.002")
             output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
                 report = run_audit(
@@ -413,11 +413,11 @@ class ResearchEngine:
                 screening_decision = "PROMISING" if audit_status == "PASS" else "NOT_PROMISING"
                 if screening_decision == "PROMISING":
                     print(
-                        f"[SCREEN PROMISING] Candidato {index}: "
+                        f"[FILTRO SUPERADO] Candidato {index}: "
                         f"{report['summary']['checks_passed']}/{report['summary']['checks_total']} "
-                        "pruebas iniciales superadas."
+                        "comprobaciones preliminares superadas."
                     )
-                    print(f"[VERIFY] Candidato {index}: batería profunda de pruebas...")
+                    print(f"[VERIFICACIÓN] Candidato {index}: batería profunda de pruebas...")
                     verification = verify_candidate(
                         n=n, viscosity=nu, dt=dt, final_time=0.002,
                         initial_report=report, output_dir=output_dir,
@@ -431,14 +431,14 @@ class ResearchEngine:
                     print(
                         f"[VERIFY {verification_status}] "
                         f"{verification['summary']['checks_passed']}/"
-                        f"{verification['summary']['checks_total']} pruebas profundas."
+                        f"{verification['summary']['checks_total']} comprobaciones avanzadas."
                     )
                 else:
                     verification_status = "NOT_RUN"
                     status = "REJECTED_SCREENING"
                     print(
-                        f"[SCREEN REJECTED] Candidato {index}: "
-                        "no supera todos los criterios; se continúa con el siguiente."
+                        f"[DESCARTADA] Candidato {index}: "
+                        "no supera todos los criterios; el motor continúa automáticamente."
                     )
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
@@ -465,7 +465,7 @@ class ResearchEngine:
             self.completed = len(self.results)
             self._save_checkpoint("RUNNING")
             print(
-                f"[RESULT] {index}/{self.maximum if self.maximum is not None else '∞'} | Audit: {item['initial_audit_status']} | "
+                f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | Audit: {item['initial_audit_status']} | "
                 f"Verificación: {item['verification_status']} | Estado: {item['status']}"
             )
             if self.stop_event.is_set():
@@ -481,7 +481,7 @@ class ResearchEngine:
         escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
         print(f"[SUMMARY] {escalated} candidatos prometedores enviados a verificación profunda.")
         print(f"[SUMMARY] {passed} superaron la batería numérica configurada.")
-        print("[LIMIT] Un candidato reproducible es una pista numérica, NO una demostración matemática.")
+        print("[LIMIT] Un candidato reproducible es evidencia numérica, NO una demostración matemática.")
 
     def _start_heartbeat(self) -> None:
         self._heartbeat_stop.set()
@@ -505,7 +505,7 @@ class ResearchEngine:
                 state = self.state
                 rate = count / elapsed * 60.0 if elapsed else 0.0
             print(
-                f"[ESTADISTICAS] {rate:.2f} candidatos/min | "
+                f"[PROGRESO] {rate:.2f} candidatos/min | "
                 f"Completados: {count}/{maximum if maximum is not None else '∞'} | "
                 f"En curso: {current} | Estado: {state} | "
                 f"Tiempo: {elapsed:.0f}s"
@@ -631,7 +631,7 @@ COMANDOS DEL MOTOR
 --until-stop ejecuta la secuencia hasta recibir stop/Ctrl+C (vigila recursos y tiempo).
 Los candidatos son configuraciones numéricas, no hipótesis matemáticas ni pruebas.
 Si falla el filtro inicial, pasa al siguiente; si lo supera, activa la verificación profunda.
-Ctrl+C solicita una parada segura. La pausa se aplica al terminar el candidato actual.
+Ctrl+C solicita una parada segura. La pausa se aplica al terminar el investigación actual.
 """)
 
 
