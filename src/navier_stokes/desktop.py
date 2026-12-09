@@ -425,7 +425,7 @@ class ResearchEngine:
         completed_indices = {item["index"] for item in self.results}
         total_label = str(self.maximum) if self.maximum is not None else "sin límite (stop/Ctrl+C)"
         print(
-            f"[INFO] Motor en marcha | Presupuesto: {total_label} | "
+            f"[MOTOR ACTIVO] Motor en marcha | Presupuesto: {total_label} | "
             f"Recuperadas: {len(completed_indices)}"
         )
         for index, (n, nu, dt) in enumerate(iter_candidate_stream(self.maximum), 1):
@@ -435,7 +435,7 @@ class ResearchEngine:
                 break
             total_label = self.maximum if self.maximum is not None else "∞"
             self.current = f"{index}/{total_label} | N={n}, nu={nu:.6g}, dt={dt:g}"
-            print(f"[SIMULACIÓN] [{index}/{total_label}] {self.current} | T=0.002")
+            print(f"[SIMULACIÓN] [{index}/{total_label}] {self.current} | Tiempo final: 0.002")
             output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
                 report = run_audit(
@@ -446,11 +446,11 @@ class ResearchEngine:
                 screening_decision = "PROMISING" if audit_status == "PASS" else "NOT_PROMISING"
                 if screening_decision == "PROMISING":
                     print(
-                        f"[FILTRO SUPERADO] Candidato {index}: "
+                        f"[FILTRO SUPERADO] Investigación {index}: "
                         f"{report['summary']['checks_passed']}/{report['summary']['checks_total']} "
                         "comprobaciones preliminares superadas."
                     )
-                    print(f"[VERIFICACIÓN] Candidato {index}: batería profunda de pruebas...")
+                    print(f"[VERIFICACIÓN] Investigación {index}: batería profunda de pruebas...")
                     verification = verify_candidate(
                         n=n, viscosity=nu, dt=dt, final_time=0.002,
                         initial_report=report, output_dir=output_dir,
@@ -462,7 +462,7 @@ class ResearchEngine:
                         else "INCONCLUSIVE"
                     )
                     print(
-                        f"[VERIFY {verification_status}] "
+                        f"[VERIFICACIÓN {status_in_spanish(verification_status)}] "
                         f"{verification['summary']['checks_passed']}/"
                         f"{verification['summary']['checks_total']} comprobaciones avanzadas."
                     )
@@ -470,7 +470,7 @@ class ResearchEngine:
                     verification_status = "NOT_RUN"
                     status = "REJECTED_SCREENING"
                     print(
-                        f"[DESCARTADA] Candidato {index}: "
+                        f"[DESCARTADA] Investigación {index}: "
                         "no supera todos los criterios; el motor continúa automáticamente."
                     )
                 item = {
@@ -492,7 +492,7 @@ class ResearchEngine:
                     "screening_decision": "ERROR",
                     "status": "ERROR", "error": f"{type(exc).__name__}: {exc}",
                 }
-                print(f"[ERROR] Candidato {index}: {item['error']}")
+                print(f"[ERROR] Investigación {index}: {item['error']}")
             self.results.append(item)
             atomic_json(output_dir / "candidate_result.json", item)
             self.completed = len(self.results)
@@ -512,12 +512,12 @@ class ResearchEngine:
         self.current = "—"
         self._heartbeat_stop.set()
         passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
-        print(f"[CHECKPOINT] Guardado: {workspace_root() / CHECKPOINT_PATH}")
-        print(f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} candidatos procesados.")
+        print(f"[PUNTO DE CONTROL] Guardado: {workspace_root() / CHECKPOINT_PATH}")
+        print(f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} investigaciones procesadas.")
         escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
-        print(f"[SUMMARY] {escalated} candidatos prometedores enviados a verificación profunda.")
-        print(f"[SUMMARY] {passed} superaron la batería numérica configurada.")
-        print("[LIMIT] Un candidato reproducible es evidencia numérica, NO una demostración matemática.")
+        print(f"[SUMMARY] {escalated} investigaciones pasaron el filtro y llegaron a la verificación avanzada.")
+        print(f"[SUMMARY] {passed} superaron todas las comprobaciones numéricas configuradas.")
+        print("[LÍMITE CIENTÍFICO] Un candidato reproducible es evidencia numérica, NO una demostración matemática.")
 
     def _start_heartbeat(self) -> None:
         self._heartbeat_stop.set()
