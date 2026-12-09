@@ -70,7 +70,10 @@ def status_in_spanish(status: str) -> str:
         "PASS": "SUPERADA",
         "FAIL": "FALLIDA",
         "NUMERICALLY_REPRODUCIBLE": "REPRODUCIBLE NUMÉRICAMENTE",
-        "NUMERICALLY_REPRODUCIBLE_LEAD": "CANDIDATO REPRODUCIBLE",
+        "NUMERICALLY_CONVERGENT": "CONVERGENCIA NUMÉRICA FINITA",
+        "NUMERICALLY_CONVERGENT_LEAD": "BENCHMARK FINITO CONVERGENTE",
+        "VALIDATED_FINITE_BENCHMARK": "BENCHMARK FINITO VALIDADO",
+        "REJECTED": "RECHAZADA",
         "INCONCLUSIVE": "NO CONCLUYENTE",
         "REJECTED_SCREENING": "DESCARTADA EN EL FILTRO",
         "NOT_RUN": "NO EJECUTADA",
@@ -137,7 +140,7 @@ def _write_run_summary(
             "continues to the next planned configuration. Only candidates that pass every "
             "screening check are marked PROMISING and sent to the deeper verification battery."
         ),
-        "A deeper-test PASS means NUMERICALLY_REPRODUCIBLE_LEAD, not a proof or a solution.",
+        "A deeper-test PASS means NUMERICALLY_CONVERGENT_LEAD, not a proof or a solution.",
         "",
         "## Limitations",
         "",
@@ -194,7 +197,7 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
         total += len(results)
         promising += sum(item.get("screening_decision") == "PROMISING" for item in results)
         reproducible += sum(
-            item.get("status") == "NUMERICALLY_REPRODUCIBLE_LEAD" for item in results
+            item.get("status") == "NUMERICALLY_CONVERGENT_LEAD" for item in results
         )
     lines += [
         f"- Research runs indexed: {len(run_files)}",
@@ -494,9 +497,9 @@ class ResearchEngine:
                     )
                     verification_status = verification["status"]
                     status = (
-                        "NUMERICALLY_REPRODUCIBLE_LEAD"
-                        if verification_status == "NUMERICALLY_REPRODUCIBLE"
-                        else "INCONCLUSIVE"
+                        "NUMERICALLY_CONVERGENT_LEAD"
+                        if verification_status == "NUMERICALLY_CONVERGENT"
+                        else ("REJECTED" if verification_status == "REJECTED" else "INCONCLUSIVE")
                     )
                     print(
                         f"[VERIFICACIÓN {status_in_spanish(verification_status)}] "
@@ -549,7 +552,7 @@ class ResearchEngine:
                 f"Auditoría: {status_in_spanish(item['initial_audit_status'])} | "
                 f"Verificación: {status_in_spanish(item['verification_status'])} | Estado: {status_in_spanish(item['status'])}"
             )
-            if item["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD":
+            if item["status"] == "NUMERICALLY_CONVERGENT_LEAD":
                 open_report_in_notepad(output_dir / "verification_report.md")
             if self.stop_event.is_set():
                 break
@@ -558,7 +561,7 @@ class ResearchEngine:
         self._save_checkpoint(final_state, write_summary=True)
         self.current = "—"
         self._heartbeat_stop.set()
-        passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
+        passed = sum(x["status"] == "NUMERICALLY_CONVERGENT_LEAD" for x in self.results)
         print(f"[PUNTO DE CONTROL] Guardado: {workspace_root() / CHECKPOINT_PATH}")
         print(
             f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} investigaciones procesadas."
@@ -724,6 +727,7 @@ COMANDOS DEL MOTOR
   NavierLab -init --until-stop [--fresh] Ejecutar hasta stop/Ctrl+C
   run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002
   run quality                            Ejecutar Ruff, Pytest y compilación
+  run reality                            Ejecutar REALITY CROSS-CHECK (SciPy/SymPy/mpmath)
   pause | resume | stop                  Controlar investigación activa
   status                                 Mostrar estado y rendimiento
   reports                                Listar informes Markdown
@@ -790,6 +794,16 @@ def dispatch(engine: ResearchEngine, command: str) -> bool:
             print("[BUSY] Hay una investigación activa.")
         elif not engine.quality():
             print("[FAIL] Quality gate falló; no se inicia ningún barrido.")
+    elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "reality":
+        if engine.active():
+            print("[BUSY] Hay una investigación activa.")
+        else:
+            from .reality_cross_check import run_reality_cross_check
+            try:
+                result = run_reality_cross_check()
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            except (ValueError, RuntimeError, FloatingPointError) as exc:
+                print(f"[REALITY CROSS-CHECK ERROR] {type(exc).__name__}: {exc}")
     elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "audit":
         parser = argparse.ArgumentParser(prog="run audit", add_help=False)
         parser.add_argument("--n", type=int, default=8)
