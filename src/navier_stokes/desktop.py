@@ -1,4 +1,8 @@
-"""PySide6 desktop control center for the YLMA Navier-Stokes research lab."""
+"""PowerShell-style console research engine for YLMA Navier-Stokes Lab.
+
+The executable is intentionally a console application: no GUI, no fake terminal,
+and no arbitrary shell-command execution.
+"""
 from __future__ import annotations
 
 import argparse
@@ -8,730 +12,814 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (
-    QApplication,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QMainWindow,
-    QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QPushButton,
-    QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
-    QTabWidget,
-    QTextBrowser,
-    QVBoxLayout,
-    QWidget,
-)
-
 from .audit import run_audit
-from .experiment_plan import build_candidate_matrix
+from .experiment_plan import iter_candidate_stream
 from .verification import verify_candidate
 
-APP_NAME = "YLMA Navier-Stokes Lab"
+APP_NAME = "YLMA Space - Navier-Stokes Research Engine"
 REPORT_ROOT = Path("reports")
 RESEARCH_ROOT = REPORT_ROOT / "research"
+CHECKPOINT_PATH = RESEARCH_ROOT / "active_checkpoint.json"
 DOSSIER_PATH = REPORT_ROOT / "millennium_prize_dossier.md"
-
-
-def repo_root() -> Path:
-    """Return the source checkout root, independent of the process working directory."""
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parents[2]
+PLAN_VERSION = "halton-parameter-stream-v1"
 
 
 def workspace_root() -> Path:
-    """Use a writable per-user directory for packaged-app reports and experiment data."""
+    """Return a writable, stable workspace for both source and packaged runs."""
     if getattr(sys, "frozen", False):
-        local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        root = local / "YLMA" / "NavierStokesLab"
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        root = base / "YLMA" / "NavierStokesLab"
     else:
-        root = repo_root()
+        root = Path(__file__).resolve().parents[2]
     root.mkdir(parents=True, exist_ok=True)
     return root
 
 
-def write_sweep_summary(run_dir: Path, results: list[dict]) -> None:
-    """Atomically refresh a human- and machine-readable checkpoint for a sweep."""
-    run_dir.mkdir(parents=True, exist_ok=True)
-    ordered = sorted(results, key=lambda item: item.get("index", 0))
+def atomic_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+
+
+def open_report_in_notepad(report_path: Path) -> None:
+    """Open a successful candidate report in Windows Notepad."""
+    if not report_path.is_file():
+        print(f"[AVISO] No se encontró el informe: {report_path}")
+        return
+    try:
+        if os.name == "nt":
+            subprocess.Popen(["notepad.exe", str(report_path)])
+            print(f"[INFORME DESTACADO] Abierto en el Bloc de notas: {report_path}")
+        else:
+            print(f"[INFORME DESTACADO] Informe guardado en: {report_path}")
+    except OSError as exc:
+        print(f"[AVISO] No se pudo abrir el informe automáticamente: {exc}")
+        print(f"[INFORME] {report_path}")
+
+
+
+def status_in_spanish(status: str) -> str:
+    """Translate internal machine states for the human-facing console."""
+    return {
+        "PASS": "SUPERADA",
+        "FAIL": "FALLIDA",
+        "NUMERICALLY_REPRODUCIBLE": "REPRODUCIBLE NUMÉRICAMENTE",
+        "NUMERICALLY_REPRODUCIBLE_LEAD": "CANDIDATO REPRODUCIBLE",
+        "INCONCLUSIVE": "NO CONCLUYENTE",
+        "REJECTED_SCREENING": "DESCARTADA EN EL FILTRO",
+        "NOT_RUN": "NO EJECUTADA",
+        "ERROR": "ERROR",
+    }.get(status, status)
+
+
+def print_banner() -> None:
+    print("=" * 62)
+    print("  YLMA SPACE — LABORATORIO NAVIER–STOKES [v2]")
+    print("=" * 62)
+    print("[SISTEMA] Motor principal: Fourier pseudoespectral 3D / RK4")
+    print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
+    print("[SISTEMA] Modelo actual: periódico, no forzado, Taylor–Green")
+    print("[SISTEMA] Exploración: secuencia Halton reproducible + presupuesto ampliable")
+    print(f"[CARPETA] Datos e informes: {workspace_root()}")
+    print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
+    print("[SISTEMA] El progreso se guarda automáticamente y puede recuperarse.")
+    print("[AVISO] Los resultados numéricos no constituyen una demostración matemática.")
+    print("")
+    print()
+
+
+def _write_run_summary(run_dir: Path, results: list[dict], maximum: int | None, run_id: str) -> None:
+    ordered = sorted(results, key=lambda item: item["index"])
     payload = {
         "generated_utc": datetime.now(UTC).isoformat(),
-        "candidate_count": len(ordered),
+        "run_id": run_id,
+        "candidate_count": maximum,
         "completed_count": len(ordered),
-        "interpretation": (
-            "Finite numerical experiment checks only; no continuum proof or global optimum."
-        ),
+        "remaining_count": None if maximum is None else max(0, maximum - len(ordered)),
+        "interpretation": "Finite numerical checks only; no continuum proof or global optimum.",
         "results": ordered,
     }
-    json_path = run_dir / "research_summary.json"
-    json_tmp = json_path.with_suffix(".json.tmp")
-    json_tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    json_tmp.replace(json_path)
-
+    atomic_json(run_dir / "research_summary.json", payload)
     lines = [
         "# YLMA Navier-Stokes — Research sweep", "",
+        f"- Run ID: {run_id}",
         f"- Generated UTC: {payload['generated_utc']}",
-        f"- Completed candidates: {len(ordered)}",
+        f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
+        "- Search: deterministic Halton stream; viscosity sampled logarithmically.",
+        f"- Candidate budget: {maximum if maximum is not None else 'until stopped'}.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.", "",
-        "| Candidate | N | nu | dt | Checks | Status |",
-        "|---:|---:|---:|---:|---:|---|",
+        "| Candidate | N | nu | dt | Screening | Audit | Verification | Status |",
+        "|---:|---:|---:|---:|---|---|---|---|",
     ]
     for item in ordered:
         lines.append(
-            f"| {item.get('index', '?')} | {item.get('n', '—')} | {item.get('nu', '—')} | "
-            f"{item.get('dt', '—')} | {item.get('checks_passed', 0)}/"
-            f"{item.get('checks_total', 0)} | {item.get('status', 'UNKNOWN')} |"
+            f"| {item['index']} | {item['n']} | {item['nu']} | {item['dt']} | "
+            f"{item.get('screening_decision', 'UNKNOWN')} | "
+            f"{item.get('initial_audit_status', '—')} | "
+            f"{item.get('verification_status', '—')} | {item['status']} |"
         )
     lines += [
-        "", "## Interpretation", "",
+        "", "## Screening and escalation", "",
         (
-            "The experiment matrix is a reproducible sample of finite configurations. "
-            "Pass/fail checks are validation gates, not an optimization objective. "
-            "A tie or a PASS does not identify a mathematically optimal parameter set."
+            "Candidates that fail the first-stage audit are recorded and the engine immediately "
+            "continues to the next planned configuration. Only candidates that pass every "
+            "screening check are marked PROMISING and sent to the deeper verification battery."
         ),
-        "",
-        "## Limitations",
-        "",
+        "A deeper-test PASS means NUMERICALLY_REPRODUCIBLE_LEAD, not a proof or a solution.",
+        "", "## Limitations", "",
         (
-            "These runs cannot establish global regularity, uniqueness, or blow-up. "
-            "The current solver does not implement forced alternatives C/D and supplies "
-            "no rigorous continuum error bounds."
-        ),
-        "",
+            "The current implementation does not prove any Clay alternative, does not implement "
+            "forced cases C/D, and has no rigorous continuum error bounds."
+        ), "",
     ]
-    md_path = run_dir / "research_summary.md"
-    md_tmp = md_path.with_suffix(".md.tmp")
-    md_tmp.write_text("\n".join(lines), encoding="utf-8")
-    md_tmp.replace(md_path)
+    (run_dir / "research_summary.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def generate_millennium_dossier(root: Path | None = None) -> Path:
-    """Create an honest evidence index; never label numerical output as a proof."""
+    """Build a traceable dossier from every recorded experiment and verification."""
     root = root or workspace_root()
     research = root / RESEARCH_ROOT
-    runs = []
-    if research.exists():
-        for path in research.glob("**/research_summary.json"):
-            try:
-                item = json.loads(path.read_text(encoding="utf-8"))
-                runs.append((str(path.relative_to(root)), item.get("generated_utc", "unknown"),
-                             item.get("candidate_count", 0)))
-            except (OSError, json.JSONDecodeError):
-                continue
+    run_files = sorted(research.glob("**/research_summary.json")) if research.exists() else []
     destination = root / DOSSIER_PATH
     destination.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# YLMA Space — Navier-Stokes Millennium Problem evidence dossier", "",
-        "> STATUS: NOT A PROOF — NOT READY TO SUBMIT AS A SOLUTION.", "",
-        (
-            "This is an internal evidence index. It does not claim to solve the Navier-Stokes "
-            "Millennium Problem and must not be represented as a proof."
-        ),
-        "",
-        "## 1. Mathematical claim",
-        "",
-        (
-            "No theorem establishing any of the four Clay alternatives is certified by this software. "
-            "Any future claim must state its domain, initial data, forcing assumptions, regularity "
-            "class, and quantifiers precisely."
-        ),
-        "",
-        "## 2. Current computational scope", "",
+        "# YLMA Space — Navier-Stokes research evidence dossier", "",
+        "> STATUS: COMPUTATIONAL RESEARCH DOSSIER — NOT A MATHEMATICAL PROOF.",
+        "> NOT READY TO SUBMIT AS A SOLUTION TO THE CLAY MILLENNIUM PROBLEM.", "",
+        "## Executive result", "",
+        "This package records finite numerical experiments, screening decisions, detailed",
+        "verification checks, configurations, and report locations. It does not claim that",
+        "the Millennium Problem has been solved. A numerical lead is not a theorem.", "",
+        "## Computational scope", "",
         "- 3D incompressible Navier-Stokes on a periodic box.",
-        "- Fourier pseudo-spectral spatial discretization with rectangular 2/3 dealiasing.",
-        "- Classical explicit RK4 time integration.",
+        "- Primary solver: Fourier pseudo-spectral, rectangular 2/3 dealiasing, RK4.",
+        "- Independent reference: centered finite differences, discrete pressure projection, Heun RK2.",
         "- Current baseline: unforced Taylor-Green initial data.",
-        "- Finite-resolution numerical audits; no rigorous continuum error bounds.", "",
-        "## 3. Research run indexes", "",
+        "- Finite grids and finite time intervals; no rigorous continuum error bounds.",
+        "- A separate finite-difference/Heun reference solver cross-checks selected trajectories; it is not independently certified.",
+        "- Forced alternatives C/D are not implemented by this engine.", "",
+        "## Overall research summary", "",
     ]
-    if runs:
-        lines.extend(f"- {p} — {n} candidates; generated {date}." for p, date, n in runs)
-    else:
-        lines.append("- No parameter-sweep summaries indexed yet.")
+    total = 0
+    promising = 0
+    reproducible = 0
+    for run_file in run_files:
+        try:
+            run = json.loads(run_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        results = run.get("results", [])
+        total += len(results)
+        promising += sum(item.get("screening_decision") == "PROMISING" for item in results)
+        reproducible += sum(item.get("status") == "NUMERICALLY_REPRODUCIBLE_LEAD" for item in results)
     lines += [
-        "", "## 4. Required mathematical evidence", "",
-        "1. A precise theorem matching one official problem alternative.",
-        "2. Complete hypotheses, definitions, and quantifiers.",
-        "3. A gap-free proof of every lemma and the main theorem.",
-        "4. Independent verification by qualified researchers.",
-        "5. A publication and acceptance process consistent with the prize rules.", "",
-        "## 5. Automated validation status", "",
-        "- Numerical checks can detect implementation errors and test selected examples.",
-        "- Numerical checks cannot prove a statement for all admissible initial data.",
-        "- Finite-grid growth is not proof of continuum blow-up.",
-        "- PASS means only that configured finite numerical checks passed.", "",
-        "## 6. Review and submission gate", "",
-        (
-            "**Automatic submission is disabled.** This dossier is an internal research artifact. "
-            "It must not be sent as a claimed solution or prize application. Any future proof requires "
-            "independent expert review and compliance with the official prize process. No prize award "
-            "or payment is guaranteed."
-        ),
-        "",
+        f"- Research runs indexed: {len(run_files)}",
+        f"- Candidate experiments recorded: {total}",
+        f"- Candidates escalated to deeper verification: {promising}",
+        f"- Candidates passing the configured numerical verification battery: {reproducible}",
+        "- Mathematical solution status: NOT ESTABLISHED.", "",
+        "## Run-by-run record", "",
+    ]
+    if not run_files:
+        lines.append("- No research run summaries were found.")
+    for run_file in run_files:
+        try:
+            run = json.loads(run_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        lines += [
+            f"### Run {run.get('run_id', run_file.parent.name)}", "",
+            f"- Generated UTC: {run.get('generated_utc', 'unknown')}",
+            (
+                f"- Candidates completed: {run.get('completed_count', 0)}/"
+                f"{run.get('candidate_count', 0)}"
+            ), "",
+            "| Candidate | N | nu | dt | Screening | Deep verification | Final status |",
+            "|---:|---:|---:|---:|---|---|---|",
+        ]
+        for item in run.get("results", []):
+            lines.append(
+                f"| {item.get('index', '?')} | {item.get('n', '—')} | "
+                f"{item.get('nu', '—')} | {item.get('dt', '—')} | "
+                f"{item.get('screening_decision', 'UNKNOWN')} | "
+                f"{item.get('verification_status', 'NOT_RUN')} | "
+                f"{item.get('status', 'UNKNOWN')} |"
+            )
+        lines.append("")
+        for item in run.get("results", []):
+            lines += [
+                f"#### Candidate {item.get('index', '?')}", "",
+                f"- Configuration: N={item.get('n')}, nu={item.get('nu')}, dt={item.get('dt')}",
+                f"- Screening: {item.get('screening_decision', 'UNKNOWN')}",
+                f"- Final status: {item.get('status', 'UNKNOWN')}",
+            ]
+            report_dir = item.get("report_dir")
+            if report_dir:
+                lines.append(f"- Artifact directory: `{report_dir}`")
+                audit_path = root / report_dir / "audit_report.json"
+                verify_path = root / report_dir / "verification_report.json"
+                if audit_path.exists():
+                    try:
+                        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+                        summary = audit.get("summary", {})
+                        lines += [
+                            (
+                                f"- First-stage audit: {summary.get('numerical_status', 'UNKNOWN')} "
+                                f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
+                            ),
+                            "", "| Audit check | Status | Value | Threshold |", "|---|---|---|---|",
+                        ]
+                        for check in audit.get("checks", []):
+                            lines.append(
+                                f"| {check.get('name')} | {check.get('status')} | "
+                                f"{json.dumps(check.get('value'), ensure_ascii=False)} | "
+                                f"{check.get('threshold', '')} |"
+                            )
+                    except (OSError, json.JSONDecodeError):
+                        lines.append("- Audit JSON could not be read.")
+                if verify_path.exists():
+                    try:
+                        verification = json.loads(verify_path.read_text(encoding="utf-8"))
+                        summary = verification.get("summary", {})
+                        lines += [
+                            "",
+                            (
+                                f"- Deep verification: {verification.get('status', 'UNKNOWN')} "
+                                f"({summary.get('checks_passed', 0)}/{summary.get('checks_total', 0)} checks)."
+                            ),
+                            "", "| Verification check | Status | Value | Threshold |",
+                            "|---|---|---|---|",
+                        ]
+                        for check in verification.get("checks", []):
+                            lines.append(
+                                f"| {check.get('name')} | {check.get('status')} | "
+                                f"{json.dumps(check.get('value'), ensure_ascii=False)} | "
+                                f"{check.get('threshold', '')} |"
+                            )
+                            if check.get("operation"):
+                                lines.append(f"  - Operation performed: {check['operation']}")
+                        if verification.get("operations"):
+                            lines += ["", "**Verification operations:**"]
+                            lines.extend("- " + operation for operation in verification["operations"])
+                        if verification.get("limitations"):
+                            lines += ["", "**Limitations:**"]
+                            lines.extend("- " + note for note in verification["limitations"])
+                    except (OSError, json.JSONDecodeError):
+                        lines.append("- Verification JSON could not be read.")
+            if item.get("error"):
+                lines.append(f"- Recorded error: {item['error']}")
+            lines.append("")
+    lines += [
+        "## How the research engine operates", "",
+        "1. It selects the next reproducible configuration from an extendable Halton low-discrepancy sequence.",
+        "2. It executes the first-stage audit and records every check and threshold.",
+        "3. If any screening check fails, the candidate is rejected and the engine advances.",
+        "4. If every screening check passes, the candidate is labelled PROMISING and escalated.",
+        "5. The deeper battery repeats fresh runs, refines the time step, and cross-checks",
+        "   trajectories with a separate centered finite-difference/Heun reference solver.",
+        "6. All reports are retained as Markdown and JSON for reproducibility and review.",
+        "7. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.", "",
+        "## What would be required for a genuine Millennium solution", "",
+        "A genuine result must prove one exact official Clay alternative with a gap-free",
+        "mathematical argument covering the full continuum problem and all required hypotheses.",
+        "Finite computations, parameter searches, plots, and numerical stability tests cannot",
+        "establish global regularity or continuum blow-up. Any mathematical claim requires",
+        "independent expert scrutiny and the applicable publication and acceptance process.", "",
+        "## Submission and prize safeguards", "",
+        "- This software does not decide that the Millennium Problem is solved.",
+        "- This software does not submit claims to the Clay Mathematics Institute.",
+        "- No prize eligibility or payment is promised.",
+        "- This dossier is a research record, not a proof manuscript.", "",
         f"_Generated UTC: {datetime.now(UTC).isoformat()}_", "",
     ]
     destination.write_text("\n".join(lines), encoding="utf-8")
     return destination
 
-
-class ResearchWorker(QThread):
-    log = Signal(str)
-    progress = Signal(int, int)
-    candidate = Signal(dict)
-    state = Signal(str)
-
-    def __init__(self, mode: str, max_candidates: int = 12, audit_args: dict | None = None):
-        super().__init__()
-        self.mode = mode
-        self.max_candidates = max_candidates
-        self.audit_args = audit_args or {}
-        self._pause = threading.Event()
-        self._pause.set()
-        self._stop = threading.Event()
+class ResearchEngine:
+    def __init__(self) -> None:
+        self.thread: threading.Thread | None = None
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.stop_event = threading.Event()
+        self.lock = threading.RLock()
+        self.state = "IDLE"
+        self.current = "—"
+        self.completed = 0
+        self.maximum: int | None = 0
+        self.started = 0.0
         self.results: list[dict] = []
+        self.run_id = ""
+        self.run_dir: Path | None = None
+        self.mode = ""
+        self._heartbeat_stop = threading.Event()
+        self._heartbeat_thread: threading.Thread | None = None
 
-    def pause(self) -> None:
-        self._pause.clear()
+    def active(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
 
-    def resume(self) -> None:
-        self._pause.set()
-
-    def stop(self) -> None:
-        self._stop.set()
-        self._pause.set()
-
-    def checkpoint(self) -> bool:
-        if not self._pause.is_set():
-            self.state.emit("PAUSED")
-            while not self._pause.wait(0.2):
-                if self._stop.is_set():
-                    return False
-            self.state.emit("RUNNING")
-        return not self._stop.is_set()
-
-    def run_quality(self) -> bool:
-        if getattr(sys, "frozen", False):
-            self.log.emit(
-                "[SKIP] Ruff/Pytest/Git source-tree checks require a source checkout. "
-                "Packaged numerical research remains available."
+    def status(self) -> None:
+        with self.lock:
+            elapsed = max(0.0, time.monotonic() - self.started) if self.started else 0.0
+            rate = self.completed / elapsed * 60 if elapsed else 0.0
+            print(
+                f"[STATUS] {self.state} | Candidato: {self.current} | "
+                f"Completadas: {self.completed}/{self.maximum if self.maximum is not None else '∞'} | "
+                f"Ritmo: {rate:.2f} investigaciones/min | Tiempo: {elapsed:.1f}s"
             )
-            return True
-        commands = [
-            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests"]),
-            ("Ruff format", [
-                sys.executable, "-m", "ruff", "format",
-                "src", "tests", "run_desktop.py",
-            ]),
-            ("Python compile", [
-                sys.executable, "-m", "compileall", "-q", "src", "tests", "run_desktop.py",
-            ]),
-            ("Pytest", [sys.executable, "-m", "pytest", "-v"]),
-            ("Git diff check", ["git", "diff", "--check"]),
-        ]
-        for label, command in commands:
-            if not self.checkpoint():
-                return False
-            self.log.emit(f"> {label}: {' '.join(command)}")
-            try:
-                proc = subprocess.run(command, cwd=repo_root(), text=True,
-                                      capture_output=True, check=False)
-                output = (proc.stdout or "") + (proc.stderr or "")
-                if output.strip():
-                    self.log.emit(output.rstrip())
-                self.log.emit(f"[{'PASS' if proc.returncode == 0 else 'FAIL'}] {label}")
-                if proc.returncode:
-                    self.log.emit("[STOP] Quality gate failed; sweep not started.")
-                    return False
-            except FileNotFoundError as exc:
-                self.log.emit(f"[FAIL] Required quality tool unavailable for {label}: {exc}")
-                return False
-        return True
 
-    def run_sweep(self) -> None:
-        all_candidates = build_candidate_matrix(27)
-        candidates = build_candidate_matrix(self.max_candidates)
-        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
-        run_dir = workspace_root() / RESEARCH_ROOT / run_id
-        run_dir.mkdir(parents=True, exist_ok=True)
-        self.log.emit(
-            f"[INIT] Balanced deterministic sweep: {len(candidates)}/{len(all_candidates)} candidates."
+    def start_sweep(self, maximum: int | None, resume: bool = True, fresh: bool = False) -> None:
+        if self.active():
+            print("[BUSY] Ya hay una investigación activa.")
+            return
+        if maximum is not None and (isinstance(maximum, bool) or maximum < 1):
+            print("[ERROR] El presupuesto debe ser positivo o usar --until-stop.")
+            return
+        root = workspace_root()
+        checkpoint = root / CHECKPOINT_PATH
+        payload = None
+        if resume and not fresh and checkpoint.exists():
+            try:
+                candidate = json.loads(checkpoint.read_text(encoding="utf-8"))
+                if (
+                    candidate.get("maximum") == maximum
+                    and candidate.get("plan_version") == PLAN_VERSION
+                    and candidate.get("state") != "COMPLETED"
+                ):
+                    payload = candidate
+            except (OSError, json.JSONDecodeError):
+                print("[WARN] Checkpoint ilegible; se inicia una investigación nueva.")
+        if payload:
+            self.run_id = payload["run_id"]
+            self.results = payload.get("results", [])
+            self.run_dir = root / payload["run_dir"]
+            if not self.results and self.run_dir.exists():
+                for result_file in sorted(self.run_dir.glob("candidate_*/candidate_result.json")):
+                    try:
+                        self.results.append(json.loads(result_file.read_text(encoding="utf-8")))
+                    except (OSError, json.JSONDecodeError):
+                        print(f"[WARN] Resultado dañado ignorado: {result_file.name}")
+            print(
+                f"[RESUME] Checkpoint recuperado: {len(self.results)}/{maximum if maximum is not None else '∞'} candidatos "
+                f"completados. Run ID: {self.run_id}"
+            )
+        else:
+            self.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
+            self.results = []
+            self.run_dir = root / RESEARCH_ROOT / self.run_id
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            print(f"[INIT] Nueva investigación: {self.run_id}")
+        self.maximum = maximum
+        self.mode = "sweep"
+        self.completed = len(self.results)
+        self.started = time.monotonic()
+        self.stop_event.clear()
+        self.pause_event.set()
+        self.state = "RUNNING"
+        self._save_checkpoint("RUNNING")
+        self.thread = threading.Thread(target=self._sweep, daemon=True, name="NavierLabResearch")
+        self._start_heartbeat()
+        self.thread.start()
+
+    def _save_checkpoint(self, state: str, write_summary: bool = False) -> None:
+        if self.run_dir is None:
+            return
+        payload = {
+            "run_id": self.run_id,
+            "state": state,
+            "maximum": self.maximum,
+            "plan_version": PLAN_VERSION,
+            "run_dir": str(self.run_dir.relative_to(workspace_root())),
+            "completed": len(self.results),
+            "updated_utc": datetime.now(UTC).isoformat(),
+        }
+        atomic_json(workspace_root() / CHECKPOINT_PATH, payload)
+        if write_summary:
+            _write_run_summary(self.run_dir, self.results, self.maximum, self.run_id)
+
+    def _wait_boundary(self) -> bool:
+        if self.stop_event.is_set():
+            return False
+        if not self.pause_event.is_set():
+            self.state = "PAUSED"
+            self._save_checkpoint("PAUSED", write_summary=True)
+            print("[PAUSE] Motor pausado en un límite seguro entre candidatos.")
+            while not self.pause_event.wait(0.25):
+                if self.stop_event.is_set():
+                    return False
+            self.state = "RUNNING"
+            self._save_checkpoint("RUNNING")
+            print("[RESUME] Investigación reanudada.")
+        return not self.stop_event.is_set()
+
+    def _sweep(self) -> None:
+        assert self.run_dir is not None
+        completed_indices = {item["index"] for item in self.results}
+        total_label = str(self.maximum) if self.maximum is not None else "sin límite (stop/Ctrl+C)"
+        print(
+            f"[MOTOR ACTIVO] Motor en marcha | Presupuesto: {total_label} | "
+            f"Recuperadas: {len(completed_indices)}"
         )
-        self.log.emit(
-            "[SCOPE] Periodic unforced Taylor-Green only. The sample spans the configured "
-            "resolution/viscosity/time-step grid; it does not search for a proof."
-        )
-        write_sweep_summary(run_dir, self.results)
-        for index, (n, nu, dt) in enumerate(candidates, 1):
-            if not self.checkpoint():
-                self.log.emit("[STOP] Sweep interrupted by user.")
+        for index, (n, nu, dt) in enumerate(iter_candidate_stream(self.maximum), 1):
+            if index in completed_indices:
+                continue
+            if not self._wait_boundary():
                 break
-            self.progress.emit(index - 1, len(candidates))
-            self.log.emit(f"[RUN {index}/{len(candidates)}] N={n}, nu={nu}, dt={dt}, T=0.002")
-            output_dir = run_dir / f"candidate_{index:03d}"
+            total_label = self.maximum if self.maximum is not None else "∞"
+            self.current = f"{index}/{total_label} | N={n}, nu={nu:.6g}, dt={dt:g}"
+            print(f"[SIMULACIÓN] [{index}/{total_label}] {self.current} | Tiempo final: 0.002")
+            output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
                 report = run_audit(
                     n=n, viscosity=nu, dt=dt, final_time=0.002, output_dir=output_dir
                 )
-                summary = report["summary"]
+                audit_status = report["summary"]["numerical_status"]
                 verification = None
-                if summary["numerical_status"] == "PASS":
-                    self.log.emit(
-                        f"[VERIFY] Candidate {index}: repeating from a fresh state and "
-                        "checking dt, dt/2, dt/4."
+                screening_decision = "PROMISING" if audit_status == "PASS" else "NOT_PROMISING"
+                if screening_decision == "PROMISING":
+                    print(
+                        f"[FILTRO SUPERADO] Investigación {index}: "
+                        f"{report['summary']['checks_passed']}/{report['summary']['checks_total']} "
+                        "comprobaciones preliminares superadas."
                     )
+                    print(f"[VERIFICACIÓN] Investigación {index}: batería profunda de pruebas...")
                     verification = verify_candidate(
                         n=n, viscosity=nu, dt=dt, final_time=0.002,
                         initial_report=report, output_dir=output_dir,
                     )
                     verification_status = verification["status"]
-                    candidate_status = (
-                        "VERIFIED_NUMERICALLY"
+                    status = (
+                        "NUMERICALLY_REPRODUCIBLE_LEAD"
                         if verification_status == "NUMERICALLY_REPRODUCIBLE"
-                        else "AUDIT_PASS_VERIFICATION_INCONCLUSIVE"
+                        else "INCONCLUSIVE"
                     )
-                    self.log.emit(
-                        f"[VERIFY {verification_status}] "
+                    print(
+                        f"[VERIFICACIÓN {status_in_spanish(verification_status)}] "
                         f"{verification['summary']['checks_passed']}/"
-                        f"{verification['summary']['checks_total']} deeper checks."
+                        f"{verification['summary']['checks_total']} comprobaciones avanzadas."
                     )
                 else:
-                    candidate_status = "AUDIT_FAILED"
+                    verification_status = "NOT_RUN"
+                    status = "REJECTED_SCREENING"
+                    print(
+                        f"[DESCARTADA] Investigación {index}: "
+                        "no supera todos los criterios; el motor continúa automáticamente."
+                    )
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
-                    "checks_passed": summary["checks_passed"],
-                    "checks_failed": summary["checks_failed"],
-                    "checks_total": summary["checks_total"],
-                    "initial_audit_status": summary["numerical_status"],
-                    "verification_status": verification["status"] if verification else "NOT_RUN",
-                    "status": candidate_status,
+                    "screening_decision": screening_decision,
+                    "checks_passed": report["summary"]["checks_passed"],
+                    "checks_failed": report["summary"]["checks_failed"],
+                    "checks_total": report["summary"]["checks_total"],
+                    "initial_audit_status": audit_status,
+                    "verification_status": verification_status,
+                    "status": status,
                     "report_dir": str(output_dir.relative_to(workspace_root())),
                 }
-            except Exception as exc:  # noqa: BLE001 - isolate a failed candidate and keep the sweep auditable
+            except Exception as exc:  # noqa: BLE001 - isolate candidate failure and preserve the sweep
                 item = {
                     "index": index, "n": n, "nu": nu, "dt": dt,
                     "checks_passed": 0, "checks_failed": 1, "checks_total": 1,
+                    "initial_audit_status": "ERROR", "verification_status": "NOT_RUN",
+                    "screening_decision": "ERROR",
                     "status": "ERROR", "error": f"{type(exc).__name__}: {exc}",
                 }
+                print(f"[ERROR] Investigación {index}: {item['error']}")
             self.results.append(item)
-            write_sweep_summary(run_dir, self.results)
-            self.candidate.emit(item)
-            self.log.emit(
-                f"[{item['status']}] {item['checks_passed']}/{item['checks_total']} checks"
+            atomic_json(output_dir / "candidate_result.json", item)
+            self.completed = len(self.results)
+            self._save_checkpoint("RUNNING")
+            print(
+                f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | "
+                f"Auditoría: {status_in_spanish(item['initial_audit_status'])} | "
+                f"Verificación: {status_in_spanish(item['verification_status'])} | Estado: {status_in_spanish(item['status'])}"
             )
-            self.progress.emit(index, len(candidates))
-        passed = sum(item["status"] == "VERIFIED_NUMERICALLY" for item in self.results)
-        not_passed = len(self.results) - passed
-        self.log.emit(f"[SUMMARY] {run_dir / 'research_summary.md'}")
-        self.log.emit(
-            f"[RESULT] {passed} candidate(s) passed the deeper numerical verification; "
-            f"{not_passed} failed or remain inconclusive. No proof or optimum is inferred."
+            if item["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD":
+                open_report_in_notepad(output_dir / "verification_report.md")
+            if self.stop_event.is_set():
+                break
+        final_state = "STOPPED" if self.stop_event.is_set() else "COMPLETED"
+        self.state = final_state
+        self._save_checkpoint(final_state, write_summary=True)
+        self.current = "—"
+        self._heartbeat_stop.set()
+        passed = sum(x["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD" for x in self.results)
+        print(f"[PUNTO DE CONTROL] Guardado: {workspace_root() / CHECKPOINT_PATH}")
+        print(f"[SUMMARY] {len(self.results)}/{self.maximum if self.maximum is not None else '∞'} investigaciones procesadas.")
+        escalated = sum(x.get("screening_decision") == "PROMISING" for x in self.results)
+        print(f"[SUMMARY] {escalated} investigaciones pasaron el filtro y llegaron a la verificación avanzada.")
+        print(f"[SUMMARY] {passed} superaron todas las comprobaciones numéricas configuradas.")
+        print("[LÍMITE CIENTÍFICO] Un candidato reproducible es evidencia numérica, NO una demostración matemática.")
+
+    def _start_heartbeat(self) -> None:
+        self._heartbeat_stop.set()
+        if self._heartbeat_thread and self._heartbeat_thread.is_alive():
+            self._heartbeat_thread.join(timeout=1.0)
+        self._heartbeat_stop.clear()
+        self._heartbeat_thread = threading.Thread(
+            target=self._heartbeat, daemon=True, name="NavierLabStatistics"
         )
+        self._heartbeat_thread.start()
 
-    def run_single_audit(self) -> None:
-        args = {
-            "n": self.audit_args.get("n", 8),
-            "viscosity": self.audit_args.get("nu", 0.01),
-            "dt": self.audit_args.get("dt", 0.0005),
-            "final_time": self.audit_args.get("final_time", 0.002),
-            "output_dir": workspace_root() / REPORT_ROOT / "manual_audit",
-        }
-        report = run_audit(**args)
-        self.log.emit(json.dumps(report["summary"], indent=2))
-        if report["summary"]["numerical_status"] == "PASS":
-            self.log.emit("[VERIFY] Initial audit passed; starting repeatability and time-refinement checks.")
-            verification = verify_candidate(
-                n=args["n"], viscosity=args["viscosity"], dt=args["dt"],
-                final_time=args["final_time"], initial_report=report,
-                output_dir=Path(args["output_dir"]).parent / "manual_verification",
-            )
-            self.log.emit(f"[VERIFY] {verification['status']}")
-        self.log.emit(f"[REPORT] {report['artifacts']['markdown']}")
-
-    def run(self) -> None:
-        self.state.emit("RUNNING")
-        try:
-            if self.mode in {"quality", "all"} and not self.run_quality():
-                self.state.emit("FAILED")
+    def _heartbeat(self) -> None:
+        while not self._heartbeat_stop.wait(5.0):
+            if not self.active():
                 return
-            if self._stop.is_set():
-                self.state.emit("STOPPED")
-                return
-            if self.mode in {"sweep", "all"}:
-                self.run_sweep()
-            elif self.mode == "audit":
-                self.run_single_audit()
-            self.state.emit("STOPPED" if self._stop.is_set() else "COMPLETED")
-        except Exception as exc:  # noqa: BLE001 - prevent an uncaught exception escaping the worker thread
-            self.log.emit(f"[FATAL] {type(exc).__name__}: {exc}")
-            self.state.emit("FAILED")
-
-
-class LabWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle(APP_NAME)
-        self.resize(1360, 860)
-        self.worker: ResearchWorker | None = None
-        workspace_root()
-        self.build_ui()
-        self.refresh_reports()
-        self.append("YLMA NAVIER-STOKES LAB — ready.")
-        self.append("Type 'help'. This is the app's own command console, not PowerShell.")
-
-    def build_ui(self) -> None:
-        self.setStyleSheet("""
-            QMainWindow, QWidget { background:#071016; color:#e8eef2; }
-            QTabWidget::pane { border:1px solid #263640; }
-            QTabBar::tab { background:#101d25; padding:12px 28px; color:#aab8c0; }
-            QTabBar::tab:selected { color:#ffbd24; border-bottom:2px solid #ffbd24; }
-            QPlainTextEdit,QLineEdit,QTextBrowser,QListWidget,QTableWidget {
-                background:#050b10; color:#d7e3e9; border:1px solid #263640;
-            }
-            QPushButton { background:#172832; border:1px solid #3b505c; padding:8px 14px; }
-            QPushButton:hover { border-color:#ffbd24; }
-            QPushButton#primary { background:#8a6200; color:white; font-weight:bold; }
-            QProgressBar { border:1px solid #334650; text-align:center; background:#0a151c; }
-            QProgressBar::chunk { background:#d99b12; }
-            QHeaderView::section { background:#14232c; color:#ffbd24; padding:6px; }
-        """)
-        tabs = QTabWidget()
-        tabs.addTab(self.build_lab_page(), "LAB")
-        tabs.addTab(self.build_reports_page(), "REPORTS")
-        self.setCentralWidget(tabs)
-
-    def metric(self, label: str, value: str) -> QWidget:
-        card = QWidget()
-        card.setStyleSheet("background:#101d25; border:1px solid #263640;")
-        box = QVBoxLayout(card)
-        name = QLabel(label)
-        name.setStyleSheet("color:#91a3ad; font-size:10px; border:0;")
-        value_label = QLabel(value)
-        value_label.setStyleSheet("color:#ffbd24; font-size:19px; font-weight:bold; border:0;")
-        box.addWidget(name)
-        box.addWidget(value_label)
-        card.value_label = value_label
-        return card
-
-    def build_lab_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        header = QHBoxLayout()
-        title = QLabel("YLMA / NAVIER-STOKES RESEARCH LAB")
-        title.setStyleSheet("font-size:20px; font-weight:700; color:#ffbd24;")
-        self.state_label = QLabel("IDLE")
-        header.addWidget(title)
-        header.addStretch(1)
-        header.addWidget(QLabel("ENGINE STATUS"))
-        header.addWidget(self.state_label)
-        layout.addLayout(header)
-
-        stats = QHBoxLayout()
-        self.metric_candidates = self.metric("CANDIDATES", "0")
-        self.metric_pass = self.metric("NUMERICAL PASS", "—")
-        self.metric_progress = self.metric("PROGRESS", "0%")
-        self.metric_proof = self.metric("PROOF STATUS", "NOT PROVEN")
-        for card in (self.metric_candidates, self.metric_pass,
-                     self.metric_progress, self.metric_proof):
-            stats.addWidget(card)
-        layout.addLayout(stats)
-
-        controls = QHBoxLayout()
-        for label, command, primary in [
-            ("START SWEEP", "NavierLab -init --max 12", True),
-            ("PAUSE", "pause", False), ("RESUME", "resume", False), ("STOP", "stop", False),
-        ]:
-            button = QPushButton(label)
-            if primary:
-                button.setObjectName("primary")
-            button.clicked.connect(lambda checked=False, cmd=command: self.dispatch(cmd))
-            controls.addWidget(button)
-        controls.addStretch(1)
-        layout.addLayout(controls)
-
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        layout.addWidget(self.progress)
-        self.results_table = QTableWidget(0, 6)
-        self.results_table.setHorizontalHeaderLabels(["#", "N", "nu", "dt", "CHECKS", "STATUS"])
-        self.results_table.horizontalHeader().setStretchLastSection(True)
-        self.results_table.setMaximumHeight(190)
-        layout.addWidget(self.results_table)
-
-        console_title = QLabel("COMMAND CONSOLE · NavierLab")
-        console_title.setStyleSheet("color:#ffbd24; font-weight:bold;")
-        layout.addWidget(console_title)
-        self.console = QPlainTextEdit()
-        self.console.setReadOnly(True)
-        self.console.setFont(QFont("Cascadia Mono", 10))
-        self.console.setMaximumBlockCount(5000)
-        layout.addWidget(self.console, 1)
-        row = QHBoxLayout()
-        prompt = QLabel("PS YLMA>")
-        prompt.setStyleSheet("color:#ffbd24; font-family:Cascadia Mono;")
-        self.command = QLineEdit()
-        self.command.setPlaceholderText("NavierLab -init --max 12  |  help")
-        self.command.returnPressed.connect(self.submit_command)
-        execute = QPushButton("EXECUTE")
-        execute.clicked.connect(self.submit_command)
-        row.addWidget(prompt)
-        row.addWidget(self.command, 1)
-        row.addWidget(execute)
-        layout.addLayout(row)
-        return page
-
-    def build_reports_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        heading = QLabel("REPORT ARCHIVE / SCIENTIFIC REVIEW")
-        heading.setStyleSheet("font-size:18px; color:#ffbd24; font-weight:bold;")
-        layout.addWidget(heading)
-        split = QSplitter()
-        self.report_list = QListWidget()
-        self.report_preview = QTextBrowser()
-        self.report_preview.setOpenExternalLinks(False)
-        split.addWidget(self.report_list)
-        split.addWidget(self.report_preview)
-        split.setSizes([320, 900])
-        layout.addWidget(split, 1)
-        self.report_list.currentTextChanged.connect(self.preview_report)
-        footer = QHBoxLayout()
-        refresh = QPushButton("REFRESH REPORTS")
-        refresh.clicked.connect(self.refresh_reports)
-        dossier = QPushButton("GENERATE MILLENNIUM DOSSIER")
-        dossier.setObjectName("primary")
-        dossier.clicked.connect(self.generate_dossier)
-        footer.addWidget(refresh)
-        footer.addWidget(dossier)
-        footer.addStretch(1)
-        layout.addLayout(footer)
-        self.dossier_status = QLabel(
-            "DOSSIER: evidence index only — no proof certified; no automatic submission."
-        )
-        self.dossier_status.setStyleSheet("color:#ffbd24; padding:8px;")
-        layout.addWidget(self.dossier_status)
-        return page
-
-    def append(self, text: str) -> None:
-        self.console.appendPlainText(text)
-
-    def submit_command(self) -> None:
-        command = self.command.text().strip()
-        self.command.clear()
-        if command:
-            self.append(f"PS YLMA> {command}")
-            self.dispatch(command)
-
-    def dispatch(self, command: str) -> None:
-        try:
-            parts = shlex.split(command)
-        except ValueError as exc:
-            self.append(f"[COMMAND ERROR] {exc}")
-            return
-        if not parts:
-            return
-        words = [x.lower() for x in parts]
-        verb = words[0]
-        if verb in {"help", "?"}:
-            self.append(
-                "COMMANDS:\n"
-                "  NavierLab -init --max N   deterministic parameter sweep (1..27)\n"
-                "  run all                  quality gates + sweep\n"
-                "  run quality              Ruff, format, compile, pytest, git diff\n"
-                "  run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002\n"
-                "  pause | resume | stop | status | reports | report dossier | clear\n"
-                "Scores compare finite numerical experiments only; they are not a proof."
+            with self.lock:
+                elapsed = max(0.0, time.monotonic() - self.started)
+                count = self.completed
+                maximum = self.maximum
+                current = self.current
+                state = self.state
+                rate = count / elapsed * 60.0 if elapsed else 0.0
+            print(
+                f"[PROGRESO] {rate:.2f} candidatos/min | "
+                f"Completados: {count}/{maximum if maximum is not None else '∞'} | "
+                f"En curso: {current} | Estado: {state} | "
+                f"Tiempo: {elapsed:.0f}s"
             )
+
+    def pause(self) -> None:
+        if not self.active():
+            print("[CONTROL] No hay una investigación activa.")
             return
-        if verb == "clear":
-            self.console.clear()
+        if self.mode != "sweep":
+            print("[CONTROL] La pausa por candidato solo está disponible durante un barrido.")
             return
-        if verb == "status":
-            state = self.worker.mode if self.worker and self.worker.isRunning() else "IDLE"
-            self.append(f"Worker={state}; UI={self.state_label.text()}")
+        self.pause_event.clear()
+        print("[CONTROL] Pausa solicitada; terminará el candidato en curso.")
+
+    def resume(self) -> None:
+        if not self.active():
+            print("[CONTROL] No hay una investigación activa.")
             return
-        if verb in {"pause", "resume", "stop"}:
-            if not self.worker or not self.worker.isRunning():
-                self.append("[CONTROL] No active investigation.")
-            elif verb == "pause":
-                self.worker.pause()
-                self.append("[CONTROL] Pause requested; current candidate finishes first.")
-            elif verb == "resume":
-                self.worker.resume()
-                self.append("[CONTROL] Investigation resumed.")
-            else:
-                self.worker.stop()
-                self.append("[CONTROL] Stop requested; current candidate may finish first.")
+        if self.mode != "sweep":
+            print("[CONTROL] No hay un barrido pausado.")
             return
-        if verb == "reports":
-            self.refresh_reports()
-            self.append(f"[REPORTS] {self.report_list.count()} Markdown reports indexed.")
+        self.pause_event.set()
+        print("[CONTROL] Reanudación solicitada.")
+
+    def stop(self) -> None:
+        if not self.active():
+            print("[CONTROL] No hay una investigación activa.")
             return
-        if verb == "report" and len(words) > 1 and words[1] == "dossier":
-            self.generate_dossier()
+        if self.mode == "audit":
+            print("[CONTROL] La auditoría actual se deja terminar para conservar un informe íntegro.")
             return
-        if verb == "navierlab":
-            parser = argparse.ArgumentParser(prog="NavierLab", add_help=False)
-            parser.add_argument("-init", action="store_true")
-            parser.add_argument("--max", type=int, default=12)
+        self.stop_event.set()
+        self.pause_event.set()
+        print("[CONTROL] Parada segura solicitada; se guardará el checkpoint.")
+
+    def start_audit(self, args: argparse.Namespace) -> None:
+        if self.active():
+            print("[BUSY] Ya hay una investigación activa.")
+            return
+        self.mode = "audit"
+        self.state = "RUNNING"
+        self.started = time.monotonic()
+        self.maximum = 1
+        self.completed = 0
+        self.current = "Single audit + verification"
+        self.stop_event.clear()
+        self.pause_event.set()
+        def task() -> None:
             try:
-                args, unknown = parser.parse_known_args(parts[1:])
-                if unknown:
-                    raise ValueError(f"Unknown option(s): {' '.join(unknown)}")
-                if not args.init:
-                    raise ValueError("Use NavierLab -init [--max 1..27].")
-                if not 1 <= args.max <= 27:
-                    raise ValueError("--max must be between 1 and 27.")
-                self.start_worker("sweep", args.max)
-            except (ValueError, SystemExit) as exc:
-                self.append(f"[COMMAND ERROR] {exc}")
-            return
-        if verb == "run" and len(words) > 1:
-            if words[1] in {"all", "quality"}:
-                self.start_worker(words[1], 12)
-                return
-            if words[1] == "audit":
-                parser = argparse.ArgumentParser(add_help=False)
-                parser.add_argument("--n", type=int, default=8)
-                parser.add_argument("--nu", type=float, default=0.01)
-                parser.add_argument("--dt", type=float, default=0.0005)
-                parser.add_argument("--final-time", type=float, default=0.002)
-                try:
-                    args, unknown = parser.parse_known_args(parts[2:])
-                    if unknown:
-                        raise ValueError(f"Unknown arguments: {' '.join(unknown)}")
-                    self.start_worker("audit", 1, vars(args))
-                except (ValueError, SystemExit) as exc:
-                    self.append(f"[COMMAND ERROR] {exc}")
-                return
-        self.append(f"[COMMAND ERROR] Unknown command {parts[0]!r}. Type help.")
-
-    def start_worker(self, mode: str, maximum: int, audit_args: dict | None = None) -> None:
-        if self.worker and self.worker.isRunning():
-            self.append("[BUSY] An investigation is already running.")
-            return
-        self.worker = ResearchWorker(mode, maximum, audit_args)
-        self.worker.log.connect(self.append)
-        self.worker.progress.connect(self.update_progress)
-        self.worker.candidate.connect(self.add_candidate)
-        self.worker.state.connect(self.set_state)
-        self.worker.finished.connect(self.refresh_reports)
-        self.metric_candidates.value_label.setText("0")
-        self.metric_pass.value_label.setText("—")
-        self.results_table.setRowCount(0)
-        self.progress.setValue(0)
-        self.append(f"[START] {mode.upper()} job launched.")
-        self.worker.start()
-
-    def set_state(self, state: str) -> None:
-        self.state_label.setText(state)
-        color = "#63d7a0" if state == "COMPLETED" else "#ffbd24"
-        if state == "FAILED":
-            color = "#ff6666"
-        self.state_label.setStyleSheet(f"font-weight:bold; color:{color};")
-        self.metric_proof.value_label.setText("NOT PROVEN")
-
-    def update_progress(self, current: int, total: int) -> None:
-        percent = int(100 * current / max(total, 1))
-        self.progress.setValue(percent)
-        self.metric_progress.value_label.setText(f"{percent}%")
-        self.metric_candidates.value_label.setText(str(current))
-
-    def add_candidate(self, item: dict) -> None:
-        row = self.results_table.rowCount()
-        self.results_table.insertRow(row)
-        values = [
-            item.get("index", row + 1), item.get("n", ""), item.get("nu", ""),
-            item.get("dt", ""), f"{item.get('checks_passed', 0)}/{item.get('checks_total', 0)}",
-            item.get("status", "UNKNOWN"),
-        ]
-        for col, value in enumerate(values):
-            self.results_table.setItem(row, col, QTableWidgetItem(str(value)))
-        passes = sum(
-            1 for r in range(self.results_table.rowCount())
-            if self.results_table.item(r, 5).text() == "VERIFIED_NUMERICALLY"
-        )
-        self.metric_pass.value_label.setText(str(passes))
-
-    def refresh_reports(self) -> None:
-        self.report_list.clear()
-        root = workspace_root() / REPORT_ROOT
-        if root.exists():
-            paths = []
-            for path in root.rglob("*.md"):
-                try:
-                    if path.is_file() and not path.is_symlink():
-                        paths.append(path)
-                except OSError:
-                    continue
-            for path in sorted(paths, key=lambda item: item.stat().st_mtime, reverse=True):
-                self.report_list.addItem(str(path.relative_to(workspace_root())))
-
-    def preview_report(self, relative_path: str) -> None:
-        if not relative_path:
-            return
-        try:
-            root = (workspace_root() / REPORT_ROOT).resolve()
-            target = (workspace_root() / relative_path).resolve()
-            if root not in target.parents or target.suffix.lower() != ".md":
-                raise ValueError("Report path is outside the report archive.")
-            self.report_preview.setMarkdown(target.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            self.report_preview.setPlainText(f"Could not read report: {exc}")
-
-    def generate_dossier(self) -> None:
-        try:
-            path = generate_millennium_dossier(workspace_root())
-            self.refresh_reports()
-            self.dossier_status.setText("DOSSIER GENERATED — NOT A PROOF; not approved for submission.")
-            self.append(f"[DOSSIER] Generated evidence index: {path}")
-            self.report_preview.setMarkdown(path.read_text(encoding="utf-8"))
-        except OSError as exc:
-            QMessageBox.critical(self, "Dossier error", str(exc))
-
-
-    def closeEvent(self, event) -> None:
-        if self.worker and self.worker.isRunning():
-            answer = QMessageBox.question(
-                self,
-                "Research is running",
-                "Stop the current research job and close the application?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                event.ignore()
-                return
-            self.worker.stop()
-            if not self.worker.wait(30000):
-                QMessageBox.warning(
-                    self,
-                    "Research still running",
-                    "The current numerical candidate has not finished yet. "
-                    "The application will remain open; close it again when the job stops.",
+                out = workspace_root() / REPORT_ROOT / "manual_audit"
+                report = run_audit(
+                    n=args.n, viscosity=args.nu, dt=args.dt,
+                    final_time=args.final_time, output_dir=out,
                 )
-                event.ignore()
-                return
-        event.accept()
+                print(f"[AUDIT] {report['summary']['numerical_status']} — "
+                      f"{report['summary']['checks_passed']}/{report['summary']['checks_total']}")
+                if report["summary"]["numerical_status"] == "PASS":
+                    print("[VERIFY] Iniciando repetición y refinamiento temporal...")
+                    result = verify_candidate(
+                        n=args.n, viscosity=args.nu, dt=args.dt,
+                        final_time=args.final_time, initial_report=report,
+                        output_dir=workspace_root() / REPORT_ROOT / "manual_verification",
+                    )
+                    print(f"[VERIFY] {result['status']}")
+                print(f"[REPORT] {out / 'audit_report.md'}")
+                self.completed = 1
+                self.state = "COMPLETED"
+            except Exception as exc:  # noqa: BLE001 - report task failure without crashing the console
+                self.state = "FAILED"
+                print(f"[FATAL] {type(exc).__name__}: {exc}")
+            finally:
+                self._heartbeat_stop.set()
+        self.thread = threading.Thread(target=task, daemon=True, name="NavierLabAudit")
+        self._start_heartbeat()
+        self.thread.start()
+
+    def reports(self) -> None:
+        root = workspace_root() / REPORT_ROOT
+        files = sorted(root.rglob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True) if root.exists() else []
+        if not files:
+            print("[REPORTS] No hay informes todavía.")
+            return
+        print(f"[REPORTS] {len(files)} informes Markdown:")
+        for path in files[:30]:
+            print(f"  {path.relative_to(workspace_root())}")
+
+    def quality(self) -> bool:
+        if getattr(sys, "frozen", False):
+            print("[SKIP] Ruff/Pytest/Git requieren un checkout del código fuente.")
+            return True
+        root = Path(__file__).resolve().parents[2]
+        checks = [
+            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
+            ("Pytest", [sys.executable, "-m", "pytest", "-q"]),
+            ("Compile", [sys.executable, "-m", "compileall", "-q", "src", "tests", "scripts"]),
+        ]
+        for label, command in checks:
+            print(f"[TEST] {label}...")
+            result = subprocess.run(command, cwd=root, check=False)
+            print(f"[{'PASS' if result.returncode == 0 else 'FAIL'}] {label}")
+            if result.returncode:
+                return False
+        return True
+
+
+def help_text() -> None:
+    print("""
+COMANDOS DEL MOTOR
+  NavierLab -init --max 500 [--fresh]    Presupuesto finito de experimentos
+  NavierLab -init --until-stop [--fresh] Ejecutar hasta stop/Ctrl+C
+  run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002
+  run quality                            Ejecutar Ruff, Pytest y compilación
+  pause | resume | stop                  Controlar investigación activa
+  status                                 Mostrar estado y rendimiento
+  reports                                Listar informes Markdown
+  report dossier                         Generar dossier de investigación
+  clear                                  Limpiar consola
+  help                                   Mostrar ayuda
+  exit                                   Salir (checkpoint conservado)
+
+--max no tiene un límite artificial de 27; la secuencia determinista puede ampliarse.
+--until-stop ejecuta la secuencia hasta recibir stop/Ctrl+C (vigila recursos y tiempo).
+Los candidatos son configuraciones numéricas, no hipótesis matemáticas ni pruebas.
+Si falla el filtro inicial, pasa al siguiente; si lo supera, activa la verificación profunda.
+Ctrl+C solicita una parada segura. La pausa se aplica al terminar el investigación actual.
+""")
+
+
+def dispatch(engine: ResearchEngine, command: str) -> bool:
+    try:
+        parts = shlex.split(command)
+    except ValueError as exc:
+        print(f"[COMMAND ERROR] {exc}")
+        return True
+    if not parts:
+        return True
+    verb = parts[0].lower()
+    if verb in {"help", "?"}:
+        help_text()
+    elif verb == "clear":
+        os.system("cls" if os.name == "nt" else "clear")
+    elif verb == "status":
+        engine.status()
+    elif verb == "pause":
+        engine.pause()
+    elif verb == "resume":
+        engine.resume()
+    elif verb == "stop":
+        engine.stop()
+    elif verb == "reports":
+        engine.reports()
+    elif verb == "report" and len(parts) == 2 and parts[1].lower() == "dossier":
+        print(f"[DOSSIER] Generado: {generate_millennium_dossier()}")
+    elif verb == "navierlab":
+        parser = argparse.ArgumentParser(prog="NavierLab", add_help=False)
+        parser.add_argument("-init", action="store_true")
+        parser.add_argument("--max", type=int, default=100)
+        parser.add_argument("--until-stop", action="store_true")
+        parser.add_argument("--fresh", action="store_true")
+        try:
+            args, unknown = parser.parse_known_args(parts[1:])
+            if unknown:
+                raise ValueError(f"Opciones desconocidas: {' '.join(unknown)}")
+            if not args.init:
+                raise ValueError("Sintaxis: NavierLab -init --max 12 [--fresh]")
+            if args.max < 1:
+                raise ValueError("--max debe ser un entero positivo.")
+            if args.until_stop and "--max" in parts:
+                raise ValueError("Usa --until-stop o --max, no ambos.")
+            budget = None if args.until_stop else args.max
+            engine.start_sweep(budget, resume=not args.fresh, fresh=args.fresh)
+        except (ValueError, SystemExit) as exc:
+            print(f"[COMMAND ERROR] {exc}")
+    elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "quality":
+        if engine.active():
+            print("[BUSY] Hay una investigación activa.")
+        elif not engine.quality():
+            print("[FAIL] Quality gate falló; no se inicia ningún barrido.")
+    elif verb == "run" and len(parts) >= 2 and parts[1].lower() == "audit":
+        parser = argparse.ArgumentParser(prog="run audit", add_help=False)
+        parser.add_argument("--n", type=int, default=8)
+        parser.add_argument("--nu", type=float, default=0.01)
+        parser.add_argument("--dt", type=float, default=0.0005)
+        parser.add_argument("--final-time", type=float, default=0.002)
+        try:
+            args, unknown = parser.parse_known_args(parts[2:])
+            if unknown:
+                raise ValueError(f"Argumentos desconocidos: {' '.join(unknown)}")
+            engine.start_audit(args)
+        except (ValueError, SystemExit) as exc:
+            print(f"[COMMAND ERROR] {exc}")
+    else:
+        print(f"[COMMAND ERROR] Comando desconocido: {parts[0]}. Escribe help.")
+    return True
+
+
+def choose_research_count() -> int | None:
+    """Ask once for a small finite run or continuous MAX mode."""
+    print("¿CUÁNTAS INVESTIGACIONES QUIERES EJECUTAR?")
+    print("Elige un número del 1 al 11 o escribe MAX para continuar hasta detener el motor.\n")
+    while True:
+        try:
+            choice = input("Número de investigaciones [1-11 / MAX]: ").strip().upper()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[INICIO CANCELADO] No se ha iniciado ninguna investigación.")
+            return 0
+        if choice == "MAX":
+            return None
+        if choice.isdigit() and 1 <= int(choice) <= 11:
+            return int(choice)
+        print("[SELECCIÓN NO VÁLIDA] Introduce un número del 1 al 11 o MAX.")
+
+
+def _handle_control_key(engine: ResearchEngine, key: str) -> bool:
+    """Handle a single-key control. Return True when the user requests exit."""
+    key = key.strip().lower()
+    if key == "p":
+        engine.pause()
+    elif key == "r":
+        engine.resume()
+    elif key == "d":
+        engine.stop()
+    elif key == "e":
+        engine.status()
+    elif key == "i":
+        report_folder = workspace_root() / REPORT_ROOT
+        report_folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            getattr(os, "startfile")(str(report_folder))
+        else:
+            print(f"[INFORMES] {report_folder}")
+    elif key == "q":
+        if engine.active():
+            engine.stop()
+        return True
+    elif key:
+        print("[AYUDA] Teclas: P pausar | R reanudar | D detener | E estado | I informes | Q salir.")
+    return False
 
 
 def main() -> None:
-    app = QApplication(sys.argv)
-    window = LabWindow()
-    window.show()
-    sys.exit(app.exec())
+    print_banner()
+    budget = choose_research_count()
+    if budget == 0:
+        return
+
+    engine = ResearchEngine()
+    engine.start_sweep(budget, resume=True, fresh=False)
+    print("\n[CONTROLES] P=pausar | R=reanudar | D=detener | E=estado | I=carpeta de informes | Q=salir")
+
+    if os.name == "nt":
+        import msvcrt
+
+        while engine.active():
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in {"\\x00", "\\xe0"}:
+                    msvcrt.getwch()
+                    continue
+                if _handle_control_key(engine, key):
+                    break
+            time.sleep(0.1)
+    else:
+        while engine.active():
+            try:
+                key = input("[CONTROL] P/R/D/E/I/Q: ")
+            except (EOFError, KeyboardInterrupt):
+                key = "d"
+            if _handle_control_key(engine, key):
+                break
+
+    if engine.active():
+        engine.stop()
+    if engine.thread:
+        engine.thread.join()
+    print("\n[FIN] Sesión finalizada. El progreso y los informes están guardados.")
+    print(f"[CARPETA DE INFORMES] {workspace_root() / REPORT_ROOT}")
 
 
 if __name__ == "__main__":

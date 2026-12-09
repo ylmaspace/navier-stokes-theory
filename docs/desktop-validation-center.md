@@ -1,76 +1,78 @@
-# YLMA Navier-Stokes Lab — Desktop Validation Center
+# YLMA Space — Laboratorio Navier–Stokes
 
-## Purpose
+## Inicio automático
 
-The desktop application has two pages:
+Al abrir `YLMA-NavierStokes-Engine.exe`, el programa muestra una única pregunta:
 
-- **Lab:** dashboard, investigation controls, candidate table, progress, and an
-  application-owned command console styled like a PowerShell terminal.
-- **Reports:** Markdown report browser and a dedicated Millennium Prize evidence
-  dossier.
+**¿Cuántas investigaciones quieres ejecutar?**
 
-The console is **not PowerShell** and does not execute arbitrary shell commands.
-It accepts only the documented NavierLab command language.
+- Introduce un número del **1 al 11** para ejecutar esa cantidad.
+- Introduce **MAX** para generar investigaciones continuamente hasta detener el motor.
 
-## Commands
+No es necesario escribir comandos para iniciar la investigación. El motor prepara cada configuración, ejecuta la auditoría preliminar, descarta los casos que no cumplen los criterios y envía los candidatos que pasan a una verificación más exigente.
 
-| Command | Action |
+## Controles durante la investigación
+
+En Windows se utilizan teclas sencillas, sin escribir comandos:
+
+| Tecla | Acción |
 |---|---|
-| help | Show available commands |
-| NavierLab -init --max 12 | Start a deterministic parameter sweep |
-| run all | Run source-tree quality gates, then the parameter sweep |
-| run quality | Run Ruff, formatting, compilation, pytest, and Git whitespace checks |
-| run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002 | Run one configured numerical audit |
-| pause | Pause at the next candidate boundary |
-| resume | Resume a paused sweep |
-| stop | Stop after the current candidate returns |
-| status | Display worker state |
-| reports | Refresh the report index |
-| report dossier | Generate the Millennium evidence dossier |
-| clear | Clear the visible console |
+| P | Pausar al terminar el cálculo actual |
+| R | Reanudar |
+| D | Detener de forma segura y guardar el progreso |
+| E | Mostrar el estado |
+| I | Abrir la carpeta de informes |
+| Q | Solicitar salida segura |
 
-The --max option is the number of deterministic parameter configurations to sample
-(1..27), not a maximum resolution, proof strength, or optimization guarantee. Partial
-sweeps are evenly distributed across the full 27-point grid over resolution, viscosity,
-and time step; a one-candidate sweep uses the central configuration. Each completed
-candidate is checkpointed to JSON and Markdown so interrupted runs retain their results.
-When an initial audit passes, the app automatically starts a second-stage verification:
-it repeats the same initial-value run from a fresh solver state, compares deterministic
-state hashes, and performs candidate-specific temporal refinement at dt, dt/2, and dt/4.
-A candidate is labelled NUMERICALLY_REPRODUCIBLE only if these finite checks pass.
-This stage still uses the same solver implementation; it is not independent code
-validation, a rigorous error bound, or a continuum proof. Pass/fail checks are gates,
-not an optimization objective, so the app does not claim a unique or mathematically
-optimal parameter combination.
+El motor conserva los resultados completados y puede recuperar una sesión interrumpida cuando coincide el presupuesto seleccionado.
 
-In the frozen Windows executable, reports and experiment data are written to the
-current user's LocalAppData directory under YLMA\NavierStokesLab. In a source checkout,
-they are written under the repository root.
+## Informes destacados
 
-## Scientific boundaries
+Cada investigación conserva sus informes en una carpeta propia:
 
-- Candidate ranking compares only the finite numerical checks actually run.
-- A numerical PASS is not a proof of global regularity, uniqueness, or blow-up.
-- The current solver does not implement forced alternatives C/D.
-- A finite-grid growth event is not evidence of continuum blow-up.
-- The Millennium dossier is an evidence index and review checklist. It is
-  deliberately labelled NOT A PROOF and NOT READY TO SUBMIT AS A SOLUTION.
-- The application does not automatically submit a claim to the Clay Mathematics
-  Institute or promise prize eligibility or payment.
+`reports/research/<id-de-sesión>/candidate_<número>/`
 
-## Build on Windows
+Si una investigación supera **todas** las comprobaciones preliminares y avanzadas, el motor abre automáticamente `verification_report.md` con el Bloc de notas de Windows. También conserva los archivos JSON para análisis reproducible.
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    .\.venv\Scripts\python.exe -m pip install -e .
-    .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
-    .\build_desktop.ps1
+En el ejecutable empaquetado, los datos se guardan en:
 
-Output: dist\YLMA-NavierStokes-Lab.exe.
+`%LOCALAPPDATA%\YLMA\NavierStokesLab\reports`
 
-The executable is a one-file, windowed PyInstaller build. The Windows CI job builds
-the executable and publishes it as the `YLMA-NavierStokes-Lab-Windows` workflow
-artifact after lint, formatting, compilation, and test checks. Source-tree checks
-(Ruff, pytest, and Git) are available when launched from a source checkout; the
-frozen executable reports those checks as skipped because it is not a source
-repository. Numerical experiments and report generation remain available.
+En el proyecto ejecutado desde código fuente, se guardan en la carpeta `reports` del repositorio.
+
+## Qué se comprueba
+
+La auditoría preliminar incluye ocho comprobaciones numéricas para el caso de Taylor–Green periódico y sin forzamiento. Si todas se superan, se ejecuta la batería avanzada, que incluye:
+
+1. Repetibilidad del método espectral desde instancias nuevas.
+2. Refinamiento temporal con tres pasos distintos.
+3. Finitud de los estados calculados en cada paso.
+4. Incompresibilidad durante las trayectorias.
+5. Monotonía de energía cinética en el modelo sin forzamiento.
+6. Identidad de disipación viscosa.
+7. Contraste de un modo de cizalladura con solución semidiscreta exacta usando el método independiente.
+8. Trayectoria de Taylor–Green con diferencias finitas y Heun RK2.
+9. Concordancia cuantitativa entre los campos finales de los dos métodos numéricos.
+
+El filtro inicial y la batería avanzada son pruebas de software y experimentos numéricos. Sus resultados no establecen una cota rigurosa del error continuo ni prueban una afirmación del Instituto Clay.
+
+## Alcance científico actual
+
+El motor estudia una familia limitada de configuraciones numéricas para el caso periódico, sin forzamiento, con datos iniciales de Taylor–Green. La secuencia de candidatos puede ampliarse, pero no explora todas las condiciones iniciales admisibles, todas las geometrías ni todas las clases de forzamiento.
+
+Los resultados satisfactorios se etiquetan como **candidatos reproducibles numéricamente**. No deben describirse como soluciones del problema del milenio, demostraciones de regularidad global ni pruebas de explosión.
+
+Una demostración válida requiere un argumento matemático riguroso para una formulación oficial concreta, seguido de revisión experta y del proceso de publicación y aceptación correspondiente. El programa no puede certificar esos requisitos ni prometer elegibilidad para el premio.
+
+## Compilación en Windows
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+.\build_desktop.ps1
+.\dist\YLMA-NavierStokes-Engine.exe
+```
+
+El ejecutable es una aplicación de consola nativa de Windows; no utiliza una interfaz gráfica ni requiere PySide6.

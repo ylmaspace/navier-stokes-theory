@@ -29,7 +29,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
       - name: Lint
-        run: ruff check src tests
+        run: ruff check src tests scripts
       - name: Test
         run: pytest
       - name: Numerical audit smoke test
@@ -53,20 +53,22 @@ jobs:
       - name: Install application and build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,desktop]"
+          python -m pip install -e ".[dev]"
           python -m pip install pyinstaller
       - name: Lint and format validation
         run: |
-          python -m ruff format src tests run_desktop.py
-          python -m ruff format --check src tests run_desktop.py
-          python -m ruff check src tests
+          python -m ruff format src tests scripts run_desktop.py
+          python -m ruff format --check src tests scripts run_desktop.py
+          python -m ruff check src tests scripts
       - name: Test
-        run: python -m pytest -q
+        run: |
+          python -m compileall -q src tests scripts
+          python -m pytest -q
       - name: Build Windows executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name YLMA-NavierStokes-Lab --paths src --collect-all PySide6 --collect-all numpy --collect-submodules navier_stokes run_desktop.py
+          python -m PyInstaller --noconfirm --clean --onefile --console --name YLMA-NavierStokes-Engine --paths src --collect-all numpy --collect-submodules navier_stokes run_desktop.py
       - uses: actions/upload-artifact@v4
         with:
-          name: YLMA-NavierStokes-Lab-Windows
-          path: dist/YLMA-NavierStokes-Lab.exe
+          name: YLMA-NavierStokes-Engine-Windows
+          path: dist/YLMA-NavierStokes-Engine.exe
           if-no-files-found: error
