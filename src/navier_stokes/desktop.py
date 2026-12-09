@@ -165,13 +165,13 @@ class ResearchWorker(QThread):
                 return False
         return not self._stop.is_set()
 
-    def run_quality(self) -> None:
+    def run_quality(self) -> bool:
         if getattr(sys, "frozen", False):
             self.log.emit(
                 "[SKIP] Ruff/Pytest/Git source-tree checks require a source checkout. "
                 "Packaged numerical research remains available."
             )
-            return
+            return True
         commands = [
             ("Ruff", [sys.executable, "-m", "ruff", "check", "."]),
             ("Ruff format", [sys.executable, "-m", "ruff", "format", "--check", "."]),
@@ -181,7 +181,7 @@ class ResearchWorker(QThread):
         ]
         for label, command in commands:
             if not self.checkpoint():
-                return
+                return False
             self.log.emit(f"> {label}: {' '.join(command)}")
             try:
                 proc = subprocess.run(command, cwd=repo_root(), text=True,
@@ -192,9 +192,10 @@ class ResearchWorker(QThread):
                 self.log.emit(f"[{'PASS' if proc.returncode == 0 else 'FAIL'}] {label}")
                 if proc.returncode:
                     self.log.emit("[STOP] Quality gate failed; sweep not started.")
-                    return
+                    return False
             except FileNotFoundError as exc:
                 self.log.emit(f"[SKIP] {label}: {exc}")
+        return True
 
     def run_sweep(self) -> None:
         all_candidates = list(product(
@@ -267,8 +268,9 @@ class ResearchWorker(QThread):
     def run(self) -> None:
         self.state.emit("RUNNING")
         try:
-            if self.mode in {"quality", "all"}:
-                self.run_quality()
+            if self.mode in {"quality", "all"} and not self.run_quality():
+                self.state.emit("FAILED")
+                return
             if self._stop.is_set():
                 self.state.emit("STOPPED")
                 return
