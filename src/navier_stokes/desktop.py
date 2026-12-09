@@ -361,6 +361,9 @@ class ResearchEngine:
         if not self.active():
             print("[CONTROL] No hay una investigación activa.")
             return
+        if self.mode != "sweep":
+            print("[CONTROL] La pausa por candidato solo está disponible durante un barrido.")
+            return
         self.pause_event.clear()
         print("[CONTROL] Pausa solicitada; terminará el candidato en curso.")
 
@@ -368,12 +371,18 @@ class ResearchEngine:
         if not self.active():
             print("[CONTROL] No hay una investigación activa.")
             return
+        if self.mode != "sweep":
+            print("[CONTROL] No hay un barrido pausado.")
+            return
         self.pause_event.set()
         print("[CONTROL] Reanudación solicitada.")
 
     def stop(self) -> None:
         if not self.active():
             print("[CONTROL] No hay una investigación activa.")
+            return
+        if self.mode == "audit":
+            print("[CONTROL] La auditoría actual se deja terminar para conservar un informe íntegro.")
             return
         self.stop_event.set()
         self.pause_event.set()
