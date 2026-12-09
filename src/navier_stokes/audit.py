@@ -13,7 +13,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .scientific_filters import aliasing_tail_fraction, finite_values, spatial_convergence
+from .scientific_filters import (
+    aliasing_tail_fraction,
+    cfl_bound,
+    divergence_bound,
+    finite_values,
+    spatial_convergence,
+)
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 
@@ -142,22 +148,45 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "Compares kinetic-energy loss with integrated viscous dissipation.",
         )
     )
+    finite_check = finite_values(field)
     checks.append(
         _check(
             "Finitud de todos los estados temporales",
-            trajectory["all_states_finite"],
+            trajectory["all_states_finite"] and finite_check.status == "PASS",
             trajectory["all_states_finite"],
             "all Fourier states finite at every step",
-            "Inspect every stored time-step state, not only the final field.",
+            "Inspect every stored time-step state and the final velocity field.",
         )
+    )
+    divergence_check = divergence_bound(
+        [trajectory["maximum_divergence_rms"]], tolerance=1e-10
     )
     checks.append(
         _check(
             "Divergencia máxima de la trayectoria",
-            trajectory["maximum_divergence_rms"] < 1e-10,
-            trajectory["maximum_divergence_rms"],
-            "maximum divergence RMS < 1e-10 over the complete run",
-            "Track the divergence at the initial state and after every time step.",
+            divergence_check.status,
+            divergence_check.value,
+            divergence_check.criterion,
+            "Track the maximum divergence over the complete run.",
+        )
+    )
+    cfl_check = cfl_bound([trajectory["maximum_cfl"]], maximum=1.0)
+    checks.append(
+        _check(
+            "CFL máximo de la trayectoria",
+            cfl_check.status,
+            cfl_check.value,
+            cfl_check.criterion,
+            "Finite-run CFL screening threshold; not a rigorous stability bound.",
+        )
+    )
+    checks.append(
+        _check(
+            "Monotonía energética en todos los pasos",
+            trajectory["maximum_energy_increase"] <= 1e-11,
+            trajectory["maximum_energy_increase"],
+            "maximum one-step energy increase <= 1e-11",
+            "Track every time-step energy increment for this unforced periodic benchmark.",
         )
     )
     checks.append(
