@@ -575,9 +575,9 @@ class ResearchEngine:
             return True
         root = Path(__file__).resolve().parents[2]
         checks = [
-            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests"]),
+            ("Ruff", [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"]),
             ("Pytest", [sys.executable, "-m", "pytest", "-q"]),
-            ("Compile", [sys.executable, "-m", "compileall", "-q", "src", "tests"]),
+            ("Compile", [sys.executable, "-m", "compileall", "-q", "src", "tests", "scripts"]),
         ]
         for label, command in checks:
             print(f"[TEST] {label}...")
