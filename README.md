@@ -57,11 +57,24 @@ Python 3.11+ is recommended.
 python -m venv .venv
 # Windows: .venv\\Scripts\\activate
 # Linux/macOS: source .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev,science]'
 pytest
 ns3d-audit
 python -m navier_stokes --help
+ns3d-reality --n 16 --nu 0.1 --dt 0.001 --final-time 0.01
 ```
+
+## Scientific verification v0.3
+
+The verification engine uses PASS, FAIL, and INCONCLUSIVE states. Refinement errors
+below the numerical resolution floor are INCONCLUSIVE, never automatic passes.
+The optional science extra enables REALITY CROSS-CHECK: a finite shear-mode benchmark
+contrasted with SciPy DOP853, a SymPy symbolic identity, and a 60-digit mpmath reference.
+This cross-check is independent for that analytic benchmark only; it is not general CFD
+certification or a proof of a continuum theorem. Quantum packages are not used to solve
+the classical Navier-Stokes equations.
+
+See [docs/SCIENTIFIC_VERIFICATION.md](docs/SCIENTIFIC_VERIFICATION.md).
 
 ## Current limitations
 
