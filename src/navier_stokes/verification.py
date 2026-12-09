@@ -1,7 +1,7 @@
-"""Multi-stage numerical verification for promising finite-grid candidates.
+"""Multi-stage numerical verification using independent discretization paths.
 
-These checks are falsification and robustness diagnostics for selected computations.
-They do not establish continuum convergence, global regularity, blow-up, or a Clay proof.
+All tests are finite numerical diagnostics. They can expose implementation errors
+but cannot prove continuum convergence, global regularity, blow-up, or a Clay theorem.
 """
 from __future__ import annotations
 
@@ -14,21 +14,20 @@ from pathlib import Path
 
 import numpy as np
 
+from .finite_difference import PeriodicFiniteDifference3D
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 
 def _integrate_taylor_green(
     n: int, nu: float, dt: float, final_time: float
 ) -> tuple[np.ndarray, dict]:
-    steps_float = final_time / dt
-    steps = round(steps_float)
+    steps = round(final_time / dt)
     if not math.isclose(steps * dt, final_time, rel_tol=0.0, abs_tol=1e-12):
         raise ValueError("final_time must be an integer multiple of dt")
     solver = SpectralNavierStokes3D(n=n, viscosity=nu)
     solver.set_velocity(taylor_green_vortex(n))
-    initial = solver.diagnostics(0.0)
-    energy_values = [initial.kinetic_energy]
-    divergence_values = [initial.divergence_rms]
+    energy_values = [solver.diagnostics(0.0).kinetic_energy]
+    divergence_values = [solver.diagnostics(0.0).divergence_rms]
     dissipation_residuals = []
     finite = True
     for step in range(1, steps + 1):
@@ -50,8 +49,7 @@ def _integrate_taylor_green(
         "all_states_finite": finite and len(energy_values) == steps + 1,
         "maximum_divergence_rms": max(divergence_values),
         "maximum_energy_increase": max(
-            (right - left for left, right in pairwise(energy_values)),
-            default=0.0,
+            (right - left for left, right in pairwise(energy_values)), default=0.0
         ),
         "maximum_dissipation_identity_residual": max(dissipation_residuals, default=0.0),
         "initial_energy": energy_values[0],
@@ -63,11 +61,69 @@ def _integrate_taylor_green(
     return solver.velocity(), metrics
 
 
+def _integrate_independent_shear(
+    n: int, nu: float, dt: float, final_time: float
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Run the independent finite-difference solver on a semi-discrete exact mode."""
+    steps = round(final_time / dt)
+    if not math.isclose(steps * dt, final_time, rel_tol=0.0, abs_tol=1e-12):
+        raise ValueError("final_time must be an integer multiple of dt")
+    h = 2.0 * math.pi / n
+    coordinate = np.arange(n, dtype=np.float64) * h
+    _, y, _ = np.meshgrid(coordinate, coordinate, coordinate, indexing="ij")
+    initial = np.stack((np.sin(y), np.zeros_like(y), np.zeros_like(y)))
+    solver = PeriodicFiniteDifference3D(n=n, viscosity=nu)
+    solver.set_velocity(initial)
+    max_divergence = solver.diagnostics()["divergence_rms"]
+    all_finite = True
+    for _ in range(steps):
+        solver.step(dt)
+        diagnostics = solver.diagnostics()
+        max_divergence = max(max_divergence, float(diagnostics["divergence_rms"]))
+        all_finite = all_finite and bool(diagnostics["finite"])
+    numerical = solver.velocity()
+    # Exact solution of the semi-discrete centered-difference heat equation.
+    eigenvalue = 2.0 * (math.cos(h) - 1.0) / (h * h)
+    expected = math.exp(nu * eigenvalue * final_time) * initial
+    metrics = {
+        "all_states_finite": all_finite,
+        "maximum_divergence_rms": max_divergence,
+        "semi_discrete_eigenvalue": eigenvalue,
+        "relative_l2_error": float(
+            np.linalg.norm(numerical - expected) / max(np.linalg.norm(expected), 1e-30)
+        ),
+    }
+    return numerical, expected, metrics
+
+
+def _integrate_independent_taylor_green(
+    n: int, nu: float, dt: float, final_time: float
+) -> tuple[np.ndarray, dict]:
+    steps = round(final_time / dt)
+    if not math.isclose(steps * dt, final_time, rel_tol=0.0, abs_tol=1e-12):
+        raise ValueError("final_time must be an integer multiple of dt")
+    solver = PeriodicFiniteDifference3D(n=n, viscosity=nu)
+    solver.set_velocity(taylor_green_vortex(n))
+    maximum_divergence = float(solver.diagnostics()["divergence_rms"])
+    all_finite = True
+    for _ in range(steps):
+        solver.step(dt)
+        diagnostics = solver.diagnostics()
+        maximum_divergence = max(maximum_divergence, float(diagnostics["divergence_rms"]))
+        all_finite = all_finite and bool(diagnostics["finite"])
+    return solver.velocity(), {
+        "all_states_finite": all_finite,
+        "maximum_divergence_rms": maximum_divergence,
+    }
+
+
 def _relative_difference(left: np.ndarray, right: np.ndarray) -> float:
     return float(np.linalg.norm(left - right) / max(np.linalg.norm(right), 1e-30))
 
 
-def _add_check(checks: list[dict], name: str, passed: bool, value, threshold: str, operation: str) -> None:
+def _add_check(
+    checks: list[dict], name: str, passed: bool, value, threshold: str, operation: str
+) -> None:
     checks.append({
         "name": name,
         "status": "PASS" if passed else "FAIL",
@@ -86,18 +142,20 @@ def verify_candidate(
     initial_report: dict,
     output_dir: str | Path,
 ) -> dict:
-    """Run a deeper finite numerical test battery after a candidate passes screening."""
+    """Run a deeper finite test battery, including an independent finite-difference solver."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     checks: list[dict] = []
     operations = [
-        "1. Confirm the first-stage audit passed before spending verification compute.",
-        "2. Repeat the same initial-value problem from a fresh solver instance.",
-        "3. Compare dt, dt/2 and dt/4 at the same final time.",
-        "4. Inspect every stored time step for finite Fourier coefficients.",
-        "5. Track discrete incompressibility throughout the trajectory.",
-        "6. Track kinetic energy at every step for the unforced viscous case.",
-        "7. Check the periodic divergence-free dissipation identity at every step.",
+        "1. Confirm the first-stage spectral audit passed.",
+        "2. Repeat the spectral initial-value problem from fresh solver instances.",
+        "3. Compare spectral solutions at dt, dt/2 and dt/4.",
+        "4. Inspect every spectral time step for finite Fourier coefficients.",
+        "5. Track spectral incompressibility, kinetic energy and viscous dissipation.",
+        "6. Run an independent second-order finite-difference solver with Heun RK2.",
+        "7. Check the independent solver against the exact semi-discrete decaying shear mode.",
+        "8. Run Taylor-Green data through the independent solver and track divergence and finiteness.",
+        "9. Preserve solver identities, configuration, metrics, and thresholds in JSON/Markdown.",
     ]
 
     audit_passed = initial_report.get("summary", {}).get("numerical_status") == "PASS"
@@ -126,11 +184,11 @@ def verify_candidate(
     repeat_hash_b = hashlib.sha256(np.ascontiguousarray(repeated).view(np.uint8)).hexdigest()
     repeat_ok = repeat_hash_a == repeat_hash_b and repeat_error <= 1e-14
     _add_check(
-        checks, "Fresh-run reproducibility", repeat_ok,
+        checks, "Spectral fresh-run reproducibility", repeat_ok,
         {"relative_l2_difference": repeat_error,
          "first_sha256": repeat_hash_a, "repeat_sha256": repeat_hash_b},
         "identical state hash and relative L2 difference <= 1e-14",
-        "Run twice from independent fresh solver objects and compare final arrays and hashes.",
+        "Run twice from independent fresh Fourier solver objects and compare final arrays and hashes.",
     )
 
     coarse, coarse_metrics = _integrate_taylor_green(n, viscosity, dt, final_time)
@@ -148,48 +206,42 @@ def verify_candidate(
         temporal_ok = math.isfinite(ratio) and 4.0 <= ratio <= 64.0 and e_fine <= e_coarse
         temporal_status = "RATIO_CHECKED"
     _add_check(
-        checks, "Three-level temporal refinement", temporal_ok,
+        checks, "Three-level spectral temporal refinement", temporal_ok,
         {"dt": dt, "dt_half": dt / 2.0, "dt_quarter": dt / 4.0,
          "coarse_to_medium_relative_difference": e_coarse,
          "medium_to_fine_relative_difference": e_fine,
          "observed_difference_ratio": ratio, "diagnostic": temporal_status},
         "finer difference <= coarser; ratio in [4,64] unless both <= 1e-13",
-        "Compare three time-step resolutions at fixed spatial grid and final time.",
+        "Compare three temporal resolutions at fixed spatial grid and final time.",
     )
 
-    finite_ok = all(
-        metrics["all_states_finite"]
-        for metrics in (first_metrics, repeat_metrics, coarse_metrics, medium_metrics, fine_metrics)
-    )
+    trajectories = (first_metrics, repeat_metrics, coarse_metrics, medium_metrics, fine_metrics)
+    finite_ok = all(metrics["all_states_finite"] for metrics in trajectories)
     _add_check(
-        checks, "Finite state at every time step", finite_ok,
-        {"base": first_metrics["all_states_finite"],
-         "repeat": repeat_metrics["all_states_finite"],
-         "dt": coarse_metrics["all_states_finite"],
-         "dt_half": medium_metrics["all_states_finite"],
-         "dt_quarter": fine_metrics["all_states_finite"]},
+        checks, "Finite spectral state at every time step", finite_ok,
+        {key: metrics["all_states_finite"] for key, metrics in zip(
+            ("base", "repeat", "dt", "dt_half", "dt_quarter"), trajectories
+        )},
         "all Fourier states finite; every requested step completed",
         "Inspect every computed Fourier state in all repeated and refined trajectories.",
     )
 
     max_divergence = max(
-        metrics["maximum_divergence_rms"]
-        for metrics in (first_metrics, medium_metrics, fine_metrics)
+        metrics["maximum_divergence_rms"] for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Incompressibility throughout trajectories", max_divergence < 1e-9,
+        checks, "Spectral incompressibility throughout trajectories", max_divergence < 1e-9,
         max_divergence, "maximum divergence RMS < 1e-9",
         "Record divergence RMS after every step in dt, dt/2 and dt/4 trajectories.",
     )
 
     max_energy_increase = max(
-        metrics["maximum_energy_increase"]
-        for metrics in (first_metrics, medium_metrics, fine_metrics)
+        metrics["maximum_energy_increase"] for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Unforced kinetic-energy monotonicity", max_energy_increase <= 1e-11,
+        checks, "Unforced spectral kinetic-energy monotonicity", max_energy_increase <= 1e-11,
         max_energy_increase, "maximum one-step energy increase <= 1e-11",
-        "Track the kinetic energy at every time step; this is a finite-run diagnostic.",
+        "Track kinetic energy at every time step; this is a finite-run diagnostic.",
     )
 
     max_identity_residual = max(
@@ -197,9 +249,37 @@ def verify_candidate(
         for metrics in (first_metrics, medium_metrics, fine_metrics)
     )
     _add_check(
-        checks, "Viscous dissipation identity throughout", max_identity_residual < 1e-8,
+        checks, "Spectral viscous-dissipation identity", max_identity_residual < 1e-8,
         max_identity_residual, "maximum relative residual < 1e-8",
         "Check viscous dissipation = 2*nu*enstrophy at every recorded step.",
+    )
+
+    fd_shear, fd_shear_exact, fd_shear_metrics = _integrate_independent_shear(
+        n, viscosity, dt, final_time
+    )
+    fd_shear_error = fd_shear_metrics["relative_l2_error"]
+    _add_check(
+        checks, "Independent FD solver: exact semi-discrete shear mode",
+        bool(fd_shear_metrics["all_states_finite"])
+        and fd_shear_metrics["maximum_divergence_rms"] < 1e-10
+        and fd_shear_error < 1e-7,
+        fd_shear_metrics,
+        "finite; divergence RMS < 1e-10; relative error < 1e-7",
+        "Use centered finite differences + Heun RK2 and compare with the exact solution "
+        "of the corresponding semi-discrete discrete-Laplacian eigenmode.",
+    )
+
+    fd_tg, fd_tg_metrics = _integrate_independent_taylor_green(
+        n, viscosity, dt, final_time
+    )
+    _add_check(
+        checks, "Independent FD solver: Taylor-Green trajectory",
+        bool(fd_tg_metrics["all_states_finite"])
+        and fd_tg_metrics["maximum_divergence_rms"] < 1e-9,
+        fd_tg_metrics,
+        "finite at every step; maximum divergence RMS < 1e-9",
+        "Run the same Taylor-Green initial data using a separate centered-difference "
+        "spatial operator, discrete pressure projection, and Heun RK2 time integrator.",
     )
 
     passed = sum(item["status"] == "PASS" for item in checks)
@@ -207,21 +287,32 @@ def verify_candidate(
     result = {
         "generated_utc": datetime.now(UTC).isoformat(),
         "configuration": {"n": n, "viscosity": viscosity, "dt": dt, "final_time": final_time},
+        "solver_independence": {
+            "primary": "Fourier pseudo-spectral + Leray projection + RK4",
+            "reference": "Centered finite differences + discrete pressure projection + Heun RK2",
+            "shared_physics": "Same periodic unforced incompressible Navier-Stokes model and initial data",
+        },
         "summary": {"checks_passed": passed, "checks_total": len(checks), "checks_failed": failed},
         "status": "NUMERICALLY_REPRODUCIBLE" if failed == 0 else "INCONCLUSIVE_OR_REJECTED",
         "checks": checks,
         "operations": operations,
         "trajectory_metrics": {
-            "dt": first_metrics,
-            "repeat": repeat_metrics,
-            "dt_half": medium_metrics,
-            "dt_quarter": fine_metrics,
+            "spectral_dt": first_metrics,
+            "spectral_repeat": repeat_metrics,
+            "spectral_dt_half": medium_metrics,
+            "spectral_dt_quarter": fine_metrics,
+            "finite_difference_shear": fd_shear_metrics,
+            "finite_difference_taylor_green": fd_tg_metrics,
+            "finite_difference_shear_final_relative_error": _relative_difference(
+                fd_shear, fd_shear_exact
+            ),
         },
         "limitations": [
-            "All trajectories use the same solver implementation; this is not independent code validation.",
-            "Temporal refinement covers one initial condition, one viscosity, one finite grid, and one finite time interval.",
-            "No rigorous continuum error bounds or theorem over all admissible initial data are produced.",
-            "Passing this battery is a promising numerical lead only, never an automatic Millennium Problem solution.",
+            "The reference solver is an independent discretization and integrator, but is not independently certified CFD software.",
+            "The finite-difference cross-check is performed on selected finite-grid trajectories and benchmark data only.",
+            "Temporal and spatial refinement do not supply rigorous continuum error bounds.",
+            "No theorem over all admissible initial data or forcing is produced.",
+            "Passing this battery is a numerical research lead only, never an automatic Millennium Problem solution.",
         ],
     }
     _write_report(out, result)
@@ -239,16 +330,14 @@ def _write_report(out: Path, result: dict) -> None:
     ]
     if "configuration" in result:
         lines.append(f"- Configuration: `{json.dumps(result['configuration'], ensure_ascii=False)}`")
+    if result.get("solver_independence"):
+        lines += ["", "## Solver independence", "",
+                  json.dumps(result["solver_independence"], ensure_ascii=False), ""]
     checks_passed = result.get("summary", {}).get("checks_passed", 0)
     checks_total = result.get("summary", {}).get("checks_total", 0)
     lines += [
-        "",
-        "## General result",
-        "",
-        f"- Checks passed: {checks_passed}/{checks_total}",
-        "",
-        "| Check | Status | Value | Threshold |",
-        "|---|---|---|---|",
+        "", "## General result", "", f"- Checks passed: {checks_passed}/{checks_total}",
+        "", "| Check | Status | Value | Threshold |", "|---|---|---|---|",
     ]
     for check in result.get("checks", []):
         lines.append(
@@ -260,8 +349,7 @@ def _write_report(out: Path, result: dict) -> None:
     lines += ["", "## Operations performed", ""]
     lines.extend("- " + item for item in result.get("operations", []))
     if result.get("trajectory_metrics"):
-        lines += ["", "## Trajectory diagnostics", "",
-                  "```json",
+        lines += ["", "## Trajectory diagnostics", "", "```json",
                   json.dumps(result["trajectory_metrics"], indent=2, ensure_ascii=False),
                   "```"]
     lines += ["", "## Limitations", ""]
