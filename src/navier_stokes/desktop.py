@@ -724,29 +724,87 @@ def dispatch(engine: ResearchEngine, command: str) -> bool:
     return True
 
 
-def main() -> None:
-    print_banner()
-    engine = ResearchEngine()
+def choose_research_count() -> int | None:
+    """Ask once for a small finite run or continuous MAX mode."""
+    print("¿CUÁNTAS INVESTIGACIONES QUIERES EJECUTAR?")
+    print("Elige un número del 1 al 11 o escribe MAX para continuar hasta detener el motor.\n")
     while True:
         try:
-            command = input("PS YLMA> ").strip()
-        except EOFError:
-            command = "exit"
-        except KeyboardInterrupt:
-            print("\n[CTRL+C] Solicitando parada segura...")
+            choice = input("Número de investigaciones [1-11 / MAX]: ").strip().upper()
+        except (EOFError, KeyboardInterrupt):
+            print("\n[INICIO CANCELADO] No se ha iniciado ninguna investigación.")
+            return 0
+        if choice == "MAX":
+            return None
+        if choice.isdigit() and 1 <= int(choice) <= 11:
+            return int(choice)
+        print("[SELECCIÓN NO VÁLIDA] Introduce un número del 1 al 11 o MAX.")
+
+
+def _handle_control_key(engine: ResearchEngine, key: str) -> bool:
+    """Handle a single-key control. Return True when the user requests exit."""
+    key = key.strip().lower()
+    if key == "p":
+        engine.pause()
+    elif key == "r":
+        engine.resume()
+    elif key == "d":
+        engine.stop()
+    elif key == "e":
+        engine.status()
+    elif key == "i":
+        report_folder = workspace_root() / REPORT_ROOT
+        report_folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            getattr(os, "startfile")(str(report_folder))
+        else:
+            print(f"[INFORMES] {report_folder}")
+    elif key == "q":
+        if engine.active():
             engine.stop()
-            if engine.thread:
-                engine.thread.join()
-            print("[EXIT] Checkpoint conservado.")
-            return
-        if command.lower() in {"exit", "quit"}:
-            if engine.active():
-                engine.stop()
-                print("[EXIT] Esperando a que termine el candidato actual...")
-                engine.thread.join()
-            print("[EXIT] YLMA Navier-Stokes Engine cerrado.")
-            return
-        dispatch(engine, command)
+        return True
+    elif key:
+        print("[AYUDA] Teclas: P pausar | R reanudar | D detener | E estado | I informes | Q salir.")
+    return False
+
+
+def main() -> None:
+    print_banner()
+    budget = choose_research_count()
+    if budget == 0:
+        return
+
+    engine = ResearchEngine()
+    engine.start_sweep(budget, resume=True, fresh=False)
+    print("\n[CONTROLES] P=pausar | R=reanudar | D=detener | E=estado | I=carpeta de informes | Q=salir")
+
+    if os.name == "nt":
+        import msvcrt
+
+        while engine.active():
+            if msvcrt.kbhit():
+                key = msvcrt.getwch()
+                if key in {"\\x00", "\\xe0"}:
+                    msvcrt.getwch()
+                    continue
+                if _handle_control_key(engine, key):
+                    break
+            time.sleep(0.1)
+    else:
+        while engine.active():
+            try:
+                key = input("[CONTROL] P/R/D/E/I/Q: ")
+            except (EOFError, KeyboardInterrupt):
+                key = "d"
+            if _handle_control_key(engine, key):
+                break
+
+    if engine.active():
+        engine.stop()
+    if engine.thread:
+        engine.thread.join()
+    print("\n[FIN] Sesión finalizada. El progreso y los informes están guardados.")
+    print(f"[CARPETA DE INFORMES] {workspace_root() / REPORT_ROOT}")
 
 
 if __name__ == "__main__":
