@@ -1,0 +1,61 @@
+# YLMA Navier-Stokes Lab — Desktop Validation Center
+
+## Purpose
+
+The desktop application has two pages:
+
+- **Lab:** dashboard, investigation controls, candidate table, progress, and an
+  application-owned command console styled like a PowerShell terminal.
+- **Reports:** Markdown report browser and a dedicated Millennium Prize evidence
+  dossier.
+
+The console is **not PowerShell** and does not execute arbitrary shell commands.
+It accepts only the documented NavierLab command language.
+
+## Commands
+
+| Command | Action |
+|---|---|
+| help | Show available commands |
+| NavierLab -init --max 12 | Start a deterministic parameter sweep |
+| run all | Run source-tree quality gates, then the parameter sweep |
+| run quality | Run Ruff, formatting, compilation, pytest, and Git whitespace checks |
+| run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002 | Run one configured numerical audit |
+| pause | Pause at the next candidate boundary |
+| resume | Resume a paused sweep |
+| stop | Stop after the current candidate returns |
+| status | Display worker state |
+| reports | Refresh the report index |
+| report dossier | Generate the Millennium evidence dossier |
+| clear | Clear the visible console |
+
+The --max option is the maximum number of deterministic parameter configurations,
+not a maximum resolution, proof strength, or optimization guarantee. The current
+sweep explores a finite grid over resolution, viscosity, and time step for the
+existing periodic unforced Taylor-Green solver.
+
+## Scientific boundaries
+
+- Candidate ranking compares only the finite numerical checks actually run.
+- A numerical PASS is not a proof of global regularity, uniqueness, or blow-up.
+- The current solver does not implement forced alternatives C/D.
+- A finite-grid growth event is not evidence of continuum blow-up.
+- The Millennium dossier is an evidence index and review checklist. It is
+  deliberately labelled NOT A PROOF and NOT READY TO SUBMIT AS A SOLUTION.
+- The application does not automatically submit a claim to the Clay Mathematics
+  Institute or promise prize eligibility or payment.
+
+## Build on Windows
+
+    py -3.12 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    .\.venv\Scripts\python.exe -m pip install -e .
+    .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
+    .\build_desktop.ps1
+
+Output: dist\YLMA-NavierStokes-Lab.exe.
+
+The executable is a one-file, windowed PyInstaller build. Source-tree checks
+(Ruff, pytest, and Git) are available when launched from a source checkout;
+the frozen executable reports those checks as skipped because it is not a
+source repository. Numerical experiments and report generation remain available.
