@@ -1,88 +1,70 @@
-# YLMA Navier-Stokes Research Engine — PowerShell console
+# YLMA Space — Laboratorio Navier–Stokes
 
-## Interface
+## Inicio automático
 
-The product is a native console executable, not a GUI and not a terminal imitation.
-It starts in PowerShell with a compact command prompt:
+Al abrir `YLMA-NavierStokes-Engine.exe`, el programa muestra una única pregunta:
 
-`PS YLMA>`
+**¿Cuántas investigaciones quieres ejecutar?**
 
-The process streams research events, candidate results, verification status,
-checkpoints, elapsed time, and candidate throughput. Commands can be entered while
-the research worker is running.
+- Introduce un número del **1 al 11** para ejecutar esa cantidad.
+- Introduce **MAX** para generar investigaciones continuamente hasta detener el motor.
 
-## Commands
+No es necesario escribir comandos para iniciar la investigación. El motor prepara cada configuración, ejecuta la auditoría preliminar, descarta los casos que no cumplen los criterios y envía los candidatos que pasan a una verificación más exigente.
 
-| Command | Action |
+## Controles durante la investigación
+
+En Windows se utilizan teclas sencillas, sin escribir comandos:
+
+| Tecla | Acción |
 |---|---|
-| `NavierLab -init --max 500` | Start or resume any positive finite experiment budget |
-| `NavierLab -init --max 500 --fresh` | Start a new run and ignore an older checkpoint |
-| `NavierLab -init --until-stop` | Keep generating candidates until `stop` or Ctrl+C |
-| `run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002` | Run one audit and its deeper verification |
-| `run quality` | Run Ruff, Pytest, and compile checks from source |
-| `pause`, `resume`, `stop` | Control the active investigation |
-| `status` | Show state, candidate count, elapsed time, and throughput |
-| `reports` | List Markdown reports |
-| `report dossier` | Generate the Millennium evidence dossier |
-| `help`, `clear`, `exit` | Help, clear console, or exit safely |
+| P | Pausar al terminar el cálculo actual |
+| R | Reanudar |
+| D | Detener de forma segura y guardar el progreso |
+| E | Mostrar el estado |
+| I | Abrir la carpeta de informes |
+| Q | Solicitar salida segura |
 
-## Checkpoint and recovery
+El motor conserva los resultados completados y puede recuperar una sesión interrumpida cuando coincide el presupuesto seleccionado.
 
-The engine writes an atomic checkpoint after every completed candidate to
-`reports/research/active_checkpoint.json`. A compatible unfinished run resumes
-automatically when the same finite budget or `--until-stop` mode is used. Use
-`--fresh` to deliberately start a separate run. A stop request is honoured after the current candidate has finished;
-Ctrl+C requests the same safe stop. Completed candidate reports are retained.
+## Informes destacados
 
-The checkpoint is a progress-recovery mechanism, not a way to continue a partially
-computed numerical time step. A candidate is restarted from its initial condition
-if it had not completed when the process stopped.
+Cada investigación conserva sus informes en una carpeta propia:
 
-## Staged research and automatic verification
+`reports/research/<id-de-sesión>/candidate_<número>/`
 
-The engine evaluates candidates sequentially from a deterministic Halton low-discrepancy
-sequence. Resolution and time step are selected from documented practical sets; viscosity
-is sampled logarithmically over a continuous range. The stream is reproducible and is no
-longer capped at 27 combinations. `--max N` sets any positive finite experiment budget;
-`--until-stop` keeps generating candidates until `stop` or Ctrl+C. This is an expandable
-numerical parameter search, not an infinite source of mathematical conjectures. Resource
-limits, numerical stability, and the usefulness of the chosen parameter domain still matter.
+Si una investigación supera **todas** las comprobaciones preliminares y avanzadas, el motor abre automáticamente `verification_report.md` con el Bloc de notas de Windows. También conserva los archivos JSON para análisis reproducible.
 
-1. **Screen:** run the eight-check numerical audit for the current candidate.
-2. **Reject and continue:** if any screening check fails, record the result and move
-   automatically to the next candidate.
-3. **Escalate:** only a candidate passing every screening check is labelled
-   `PROMISING` and sent to deeper verification.
-4. **Deep verification:** nine checks are reported: the initial gate, spectral
-   reproducibility, three-level temporal refinement, finite spectral states,
-   spectral incompressibility, unforced energy monotonicity, the viscous-dissipation
-   identity, an independent finite-difference shear-mode benchmark, and an
-   independent finite-difference Taylor-Green trajectory.
-5. **Record:** preserve the audit, verification JSON/Markdown, trajectory metrics,
-   thresholds, operations, and overall status in the research dossier.
+En el ejecutable empaquetado, los datos se guardan en:
 
-The deeper battery now includes a separate reference implementation: centered
-finite differences, a discrete pressure projection, and Heun RK2. It is checked against
-a semi-discrete exact decaying-shear mode and also runs the Taylor-Green initial data.
-This is algorithmically independent from the Fourier pseudo-spectral/RK4 solver, but
-it is not independently certified CFD software and does not provide rigorous error
-bounds. `NUMERICALLY_REPRODUCIBLE_LEAD` means only that the configured finite tests
-passed. It is not a theorem or a proof of a Clay alternative.
+`%LOCALAPPDATA%\YLMA\NavierStokesLab\reports`
 
-## Scientific boundaries
+En el proyecto ejecutado desde código fuente, se guardan en la carpeta `reports` del repositorio.
 
-The current numerical engine still covers the periodic, unforced Taylor-Green baseline. The
-Halton explorer varies resolution, viscosity and time-step settings; it does not yet explore
-every admissible initial condition or all forcing classes.
-It does not implement forced alternatives C/D or rigorous continuum error bounds.
-The separate proof track in `proof/` records the exact Clay claim, formal proof
-obligations, Lean 4 kernel-build evidence, independent expert reviews, publication,
-and acceptance status. `python scripts/proof_gate.py` reports missing items. Its
-strongest status is `READY_FOR_EXTERNAL_EXPERT_REVIEW`; it can never declare the
-problem solved or certify prize eligibility. The dossier remains NOT A PROOF and
-NOT READY TO SUBMIT until an actual continuum proof exists and has been scrutinized.
+## Qué se comprueba
 
-## Windows build
+La auditoría preliminar incluye ocho comprobaciones numéricas para el caso de Taylor–Green periódico y sin forzamiento. Si todas se superan, se ejecuta la batería avanzada, que incluye:
+
+1. Repetibilidad del método espectral desde instancias nuevas.
+2. Refinamiento temporal con tres pasos distintos.
+3. Finitud de los estados calculados en cada paso.
+4. Incompresibilidad durante las trayectorias.
+5. Monotonía de energía cinética en el modelo sin forzamiento.
+6. Identidad de disipación viscosa.
+7. Contraste de un modo de cizalladura con solución semidiscreta exacta usando el método independiente.
+8. Trayectoria de Taylor–Green con diferencias finitas y Heun RK2.
+9. Concordancia cuantitativa entre los campos finales de los dos métodos numéricos.
+
+El filtro inicial y la batería avanzada son pruebas de software y experimentos numéricos. Sus resultados no establecen una cota rigurosa del error continuo ni prueban una afirmación del Instituto Clay.
+
+## Alcance científico actual
+
+El motor estudia una familia limitada de configuraciones numéricas para el caso periódico, sin forzamiento, con datos iniciales de Taylor–Green. La secuencia de candidatos puede ampliarse, pero no explora todas las condiciones iniciales admisibles, todas las geometrías ni todas las clases de forzamiento.
+
+Los resultados satisfactorios se etiquetan como **candidatos reproducibles numéricamente**. No deben describirse como soluciones del problema del milenio, demostraciones de regularidad global ni pruebas de explosión.
+
+Una demostración válida requiere un argumento matemático riguroso para una formulación oficial concreta, seguido de revisión experta y del proceso de publicación y aceptación correspondiente. El programa no puede certificar esos requisitos ni prometer elegibilidad para el premio.
+
+## Compilación en Windows
 
 ```powershell
 py -3.12 -m venv .venv
@@ -93,5 +75,4 @@ py -3.12 -m venv .venv
 .\dist\YLMA-NavierStokes-Engine.exe
 ```
 
-The PyInstaller build uses `--console`, not `--windowed`, and does not install
-or bundle PySide6.
+El ejecutable es una aplicación de consola nativa de Windows; no utiliza una interfaz gráfica ni requiere PySide6.
