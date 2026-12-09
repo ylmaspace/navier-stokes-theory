@@ -65,17 +65,32 @@ def open_report_in_notepad(report_path: Path) -> None:
         print(f"[INFORME] {report_path}")
 
 
+
+def status_in_spanish(status: str) -> str:
+    """Translate internal machine states for the human-facing console."""
+    return {
+        "PASS": "SUPERADA",
+        "FAIL": "FALLIDA",
+        "NUMERICALLY_REPRODUCIBLE": "REPRODUCIBLE NUMÉRICAMENTE",
+        "NUMERICALLY_REPRODUCIBLE_LEAD": "CANDIDATO REPRODUCIBLE",
+        "INCONCLUSIVE": "NO CONCLUYENTE",
+        "REJECTED_SCREENING": "DESCARTADA EN EL FILTRO",
+        "NOT_RUN": "NO EJECUTADA",
+        "ERROR": "ERROR",
+    }.get(status, status)
+
+
 def print_banner() -> None:
     print("=" * 62)
     print("  YLMA SPACE — LABORATORIO NAVIER–STOKES [v2]")
     print("=" * 62)
-    print("[SISTEMA] Motor principal: Fourier pseudo-spectral 3D / RK4")
+    print("[SISTEMA] Motor principal: Fourier pseudoespectral 3D / RK4")
     print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
-    print("[SISTEMA] Modelo actual: periódico, no forzado, Taylor-Green")
+    print("[SISTEMA] Modelo actual: periódico, no forzado, Taylor–Green")
     print("[SISTEMA] Exploración: secuencia Halton reproducible + presupuesto ampliable")
     print(f"[CARPETA] Datos e informes: {workspace_root()}")
     print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
-    print("[INFO] Ctrl+C solicita parada segura; el progreso se conserva.")
+    print("[SISTEMA] El progreso se guarda automáticamente y puede recuperarse.")
     print("[AVISO] Los resultados numéricos no constituyen una demostración matemática.")
     print("")
     print()
@@ -484,8 +499,8 @@ class ResearchEngine:
             self._save_checkpoint("RUNNING")
             print(
                 f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | "
-                f"Auditoría: {item['initial_audit_status']} | "
-                f"Verificación: {item['verification_status']} | Estado: {item['status']}"
+                f"Auditoría: {status_in_spanish(item['initial_audit_status'])} | "
+                f"Verificación: {status_in_spanish(item['verification_status'])} | Estado: {status_in_spanish(item['status'])}"
             )
             if item["status"] == "NUMERICALLY_REPRODUCIBLE_LEAD":
                 open_report_in_notepad(output_dir / "verification_report.md")
