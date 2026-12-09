@@ -29,7 +29,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,science]"
 
       - name: Compile
         run: python -m compileall -q src tests scripts run.py
@@ -42,6 +42,9 @@ jobs:
 
       - name: Startup import smoke test
         run: python -c "import run; import navier_stokes.desktop; print('Startup imports: OK')"
+
+      - name: REALITY CROSS-CHECK
+        run: ns3d-reality --n 8 --nu 0.1 --dt 0.001 --final-time 0.01
 
       - name: Numerical audit smoke test
         if: runner.os == 'Linux'
