@@ -78,7 +78,8 @@ def test_audit_writes_machine_and_human_readable_reports(tmp_path):
     assert (tmp_path / "audit_report.md").exists()
 
 
-from navier_stokes.verification import verify_candidate\nimport navier_stokes.verification as verification_module
+import navier_stokes.verification as verification_module
+from navier_stokes.verification import verify_candidate
 
 
 def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
