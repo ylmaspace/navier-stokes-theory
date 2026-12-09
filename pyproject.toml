@@ -4,20 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "navier-stokes-lab"
-version = "0.2.0"
+version = "0.3.0"
 description = "CPU-first reproducible research laboratory for 3D incompressible Navier-Stokes"
 readme = "README.md"
 requires-python = ">=3.11"
-license = {file = "LICENSE"}
+license = "MIT"
 authors = [{name = "Jorge López Susín"}]
 dependencies = ["numpy>=1.26,<2.3"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
+science = ["scipy>=1.11", "sympy>=1.12", "mpmath>=1.3"]
 
 [project.scripts]
 ns3d = "navier_stokes.cli:main"
 ns3d-audit = "navier_stokes.audit:main"
+ns3d-reality = "navier_stokes.reality_cross_check:main"
 navier-lab = "navier_stokes.desktop:main"
 
 [tool.setuptools.packages.find]
