@@ -13,13 +13,17 @@ from pathlib import Path
 
 import numpy as np
 
+from .scientific_filters import aliasing_tail_fraction, finite_values, spatial_convergence
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 
 def _check(name, passed, value, threshold, meaning):
+    status = ("PASS" if passed else "FAIL") if isinstance(passed, bool) else passed
+    if status not in {"PASS", "FAIL", "INCONCLUSIVE"}:
+        raise ValueError(f"invalid audit status: {status}")
     return {
         "name": name,
-        "status": "PASS" if passed else "FAIL",
+        "status": status,
         "value": value,
         "threshold": threshold,
         "meaning": meaning,
@@ -47,15 +51,37 @@ def _run_tg(n, nu, dt, final_time):
     initial = solver.diagnostics(0.0)
     integral = 0.0
     previous = initial.viscous_dissipation
+    previous_energy = initial.kinetic_energy
+    maximum_divergence = initial.divergence_rms
+    maximum_cfl = 0.0
+    maximum_energy_increase = 0.0
+    all_states_finite = True
     for step in range(1, round(final_time / dt) + 1):
         solver.step(dt)
+        state_finite = bool(
+            solver.velocity_hat is not None and np.all(np.isfinite(solver.velocity_hat))
+        )
+        all_states_finite = all_states_finite and state_finite
         diag = solver.diagnostics(step * dt, dt)
         integral += 0.5 * (previous + diag.viscous_dissipation) * dt
         previous = diag.viscous_dissipation
+        maximum_divergence = max(maximum_divergence, diag.divergence_rms)
+        maximum_cfl = max(maximum_cfl, diag.cfl)
+        maximum_energy_increase = max(
+            maximum_energy_increase, diag.kinetic_energy - previous_energy
+        )
+        previous_energy = diag.kinetic_energy
     final = solver.diagnostics(final_time, dt)
     residual = (initial.kinetic_energy - final.kinetic_energy) - integral
     relative = abs(residual) / max(initial.kinetic_energy, integral, 1e-30)
-    return solver.velocity(), initial, final, relative
+    trajectory = {
+        "all_states_finite": all_states_finite,
+        "maximum_divergence_rms": maximum_divergence,
+        "maximum_cfl": maximum_cfl,
+        "maximum_energy_increase": maximum_energy_increase,
+        "integrated_viscous_dissipation": integral,
+    }
+    return solver.velocity(), initial, final, relative, trajectory
 
 
 def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="reports"):
@@ -67,7 +93,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
         raise ValueError("final_time must be an integer multiple of dt")
 
     checks = []
-    field, initial, final, budget = _run_tg(n, viscosity, dt, final_time)
+    field, initial, final, budget, trajectory = _run_tg(n, viscosity, dt, final_time)
     checks.append(
         _check(
             "Incompresibilidad discreta",
@@ -116,6 +142,37 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "Compares kinetic-energy loss with integrated viscous dissipation.",
         )
     )
+    checks.append(
+        _check(
+            "Finitud de todos los estados temporales",
+            trajectory["all_states_finite"],
+            trajectory["all_states_finite"],
+            "all Fourier states finite at every step",
+            "Inspect every stored time-step state, not only the final field.",
+        )
+    )
+    checks.append(
+        _check(
+            "Divergencia máxima de la trayectoria",
+            trajectory["maximum_divergence_rms"] < 1e-10,
+            trajectory["maximum_divergence_rms"],
+            "maximum divergence RMS < 1e-10 over the complete run",
+            "Track the divergence at the initial state and after every time step.",
+        )
+    )
+    checks.append(
+        _check(
+            "Cola espectral fuera de la banda retenida",
+            aliasing_tail_fraction(
+                np.sum(np.abs(np.fft.fftn(field, axes=(1, 2, 3))) ** 2, axis=0)
+            ) <= 1e-12,
+            aliasing_tail_fraction(
+                np.sum(np.abs(np.fft.fftn(field, axes=(1, 2, 3))) ** 2, axis=0)
+            ),
+            "energy fraction outside the 2/3 retained band <= 1e-12",
+            "Measure high-mode energy in the final field; this is a finite-grid aliasing diagnostic.",
+        )
+    )
 
     coarse = _shear_error(16, 1.0, 0.05, 0.2)
     fine = _shear_error(16, 1.0, 0.025, 0.2)
@@ -160,13 +217,28 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "One short-time nested-grid comparison; not a convergence theorem.",
         )
     )
+    spatial_assessment = spatial_convergence(
+        [item["relative_l2_difference"] for item in grid_differences],
+        refinement=2.0,
+        minimum_order=0.0,
+    )
+    checks.append(
+        _check(
+            "Indicador de orden espacial en tres resoluciones",
+            spatial_assessment.status,
+            spatial_assessment.value,
+            spatial_assessment.criterion,
+            "Estimate an inter-grid difference order on N, 2N and 4N; not a continuum error bound.",
+        )
+    )
 
     passed = sum(c["status"] == "PASS" for c in checks)
-    failed = len(checks) - passed
+    failed = sum(c["status"] == "FAIL" for c in checks)
+    inconclusive = sum(c["status"] == "INCONCLUSIVE" for c in checks)
     report = {
         "title": "Navier-Stokes Lab Navier–Stokes Lab — Auditoría numérica",
         "generated_utc": datetime.now(UTC).isoformat(),
-        "version": "0.2.0",
+        "version": "0.3.0",
         "python": sys.version.split()[0],
         "numpy": np.__version__,
         "platform": platform.platform(),
@@ -184,11 +256,16 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "checks_passed": passed,
             "checks_failed": failed,
             "checks_total": len(checks),
-            "numerical_status": "PASS" if failed == 0 else "FAIL",
+            "checks_inconclusive": inconclusive,
+            "numerical_status": (
+                "FAIL" if failed else ("INCONCLUSIVE" if inconclusive else "PASS")
+            ),
             "millennium_prize_readiness": "NOT_ESTABLISHED",
         },
         "checks": checks,
         "grid_comparison": grid_differences,
+        "trajectory_diagnostics": trajectory,
+        "spatial_refinement_assessment": spatial_assessment.to_dict(),
         "Clay_alternatives": {
             "A_R3_unforced_global_smoothness": "NOT_PROVEN",
             "B_periodic_unforced_global_smoothness": "NOT_PROVEN",
@@ -218,7 +295,9 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
         "",
         "- Fecha de generación (UTC): " + report["generated_utc"],
         "- Resultado numérico: "
-        + ("SUPERADA" if report["summary"]["numerical_status"] == "PASS" else "FALLIDA")
+        + {"PASS": "SUPERADA", "FAIL": "FALLIDA", "INCONCLUSIVE": "INCONCLUSA"}[
+            report["summary"]["numerical_status"]
+        ]
         + " ("
         + str(passed)
         + "/"
@@ -234,7 +313,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "| "
             + item["name"]
             + " | "
-            + ("SUPERADA" if item["status"] == "PASS" else "FALLIDA")
+            + {"PASS": "SUPERADA", "FAIL": "FALLIDA", "INCONCLUSIVE": "INCONCLUSA"}[item["status"]]
             + " | "
             + json.dumps(item["value"], ensure_ascii=False)
             + " | "
