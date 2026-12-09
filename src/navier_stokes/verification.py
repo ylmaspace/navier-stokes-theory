@@ -121,17 +121,13 @@ def _relative_difference(left: np.ndarray, right: np.ndarray) -> float:
 
 
 def _add_check(
-    checks: list[dict], name: str, passed: bool, value, threshold: str, operation: str
+    checks: list[dict], name: str, passed: bool | str, value, threshold: str, operation: str
 ) -> None:
-    checks.append(
-        {
-            "name": name,
-            "status": "PASS" if passed else "FAIL",
-            "value": value,
-            "threshold": threshold,
-            "operation": operation,
-        }
-    )
+    status = ("PASS" if passed else "FAIL") if isinstance(passed, bool) else passed
+    if status not in {"PASS", "FAIL", "INCONCLUSIVE"}:
+        raise ValueError(f"invalid check status: {status}")
+    checks.append({"name": name, "status": status, "value": value,
+                   "threshold": threshold, "operation": operation})
 
 
 def verify_candidate(
@@ -205,30 +201,30 @@ def verify_candidate(
     fine, fine_metrics = _integrate_taylor_green(n, viscosity, dt / 4.0, final_time)
     e_coarse = _relative_difference(coarse, medium)
     e_fine = _relative_difference(medium, fine)
-    floor = 1e-13
-    if max(e_coarse, e_fine) <= floor:
-        ratio = None
-        temporal_ok = True
-        temporal_status = "BELOW_RESOLUTION_FLOOR"
+    floor = 100.0 * np.finfo(np.float64).eps
+    ratio = None
+    observed_order = None
+    if not math.isfinite(e_coarse) or not math.isfinite(e_fine):
+        temporal_status, temporal_diagnostic = "FAIL", "NON_FINITE_REFINEMENT_ERROR"
+    elif e_coarse <= floor or e_fine <= floor:
+        temporal_status, temporal_diagnostic = "INCONCLUSIVE", "BELOW_RESOLUTION_FLOOR"
+    elif e_fine <= 0.0:
+        temporal_status, temporal_diagnostic = "INCONCLUSIVE", "FINE_ERROR_UNRESOLVED"
     else:
-        ratio = e_coarse / max(e_fine, 1e-30)
-        temporal_ok = math.isfinite(ratio) and 4.0 <= ratio <= 64.0 and e_fine <= e_coarse
-        temporal_status = "RATIO_CHECKED"
+        ratio = e_coarse / e_fine
+        observed_order = math.log(ratio, 2.0) if ratio > 0.0 else None
+        temporal_status = ("PASS" if e_fine < e_coarse and observed_order is not None
+                           and 3.25 <= observed_order <= 4.75 else "FAIL")
+        temporal_diagnostic = "OBSERVED_ORDER_CHECKED"
     _add_check(
-        checks,
-        "Refinamiento temporal espectral de tres niveles",
-        temporal_ok,
-        {
-            "dt": dt,
-            "dt_half": dt / 2.0,
-            "dt_quarter": dt / 4.0,
-            "coarse_to_medium_relative_difference": e_coarse,
-            "medium_to_fine_relative_difference": e_fine,
-            "observed_difference_ratio": ratio,
-            "diagnostic": temporal_status,
-        },
-        "finer difference <= coarser; ratio in [4,64] unless both <= 1e-13",
-        "Compare three temporal resolutions at fixed spatial grid and final time.",
+        checks, "Refinamiento temporal espectral de tres niveles", temporal_status,
+        {"dt": dt, "dt_half": dt / 2.0, "dt_quarter": dt / 4.0,
+         "coarse_to_medium_relative_difference": e_coarse,
+         "medium_to_fine_relative_difference": e_fine, "observed_difference_ratio": ratio,
+         "observed_order": observed_order, "resolution_floor": floor,
+         "diagnostic": temporal_diagnostic},
+        "RK4 observed order in [3.25,4.75], both errors above floor and decreasing",
+        "Compare three temporal resolutions at fixed spatial grid; below-floor results are inconclusive.",
     )
 
     trajectories = (first_metrics, repeat_metrics, coarse_metrics, medium_metrics, fine_metrics)
@@ -323,7 +319,11 @@ def verify_candidate(
     )
 
     passed = sum(item["status"] == "PASS" for item in checks)
-    failed = len(checks) - passed
+    failed = sum(item["status"] == "FAIL" for item in checks)
+    inconclusive = sum(item["status"] == "INCONCLUSIVE" for item in checks)
+    final_status = "REJECTED" if failed else (
+        "INCONCLUSIVE" if inconclusive else "NUMERICALLY_CONVERGENT"
+    )
     result = {
         "generated_utc": datetime.now(UTC).isoformat(),
         "configuration": {"n": n, "viscosity": viscosity, "dt": dt, "final_time": final_time},
@@ -332,8 +332,13 @@ def verify_candidate(
             "reference": "Diferencias finitas centradas + proyección discreta de presión + Heun RK2",
             "shared_physics": "Mismo modelo periódico, incompresible y sin forzamiento, con los mismos datos iniciales",
         },
-        "summary": {"checks_passed": passed, "checks_total": len(checks), "checks_failed": failed},
-        "status": "NUMERICALLY_REPRODUCIBLE" if failed == 0 else "INCONCLUSIVE_OR_REJECTED",
+        "summary": {"checks_passed": passed, "checks_failed": failed,
+                    "checks_inconclusive": inconclusive, "checks_total": len(checks)},
+        "status": final_status,
+        "scientific_scope": (
+            "NUMERICALLY_CONVERGENT describes this finite benchmark's temporal order test only; "
+            "it is not spatial convergence, a continuum error bound, or a theorem."
+        ),
         "checks": checks,
         "operations": operations,
         "trajectory_metrics": {
@@ -391,6 +396,7 @@ def _write_report(out: Path, result: dict) -> None:
         "## Resultado general",
         "",
         f"- Comprobaciones superadas: {checks_passed}/{checks_total}",
+        f"- Comprobaciones inconclusas: {result.get('summary', {}).get('checks_inconclusive', 0)}",
         "",
         "| Comprobación | Resultado | Valor | Criterio |",
         "|---|---|---|---|",
@@ -400,7 +406,7 @@ def _write_report(out: Path, result: dict) -> None:
             "| "
             + check["name"]
             + " | "
-            + ("SUPERADA" if check["status"] == "PASS" else "FALLIDA")
+            + {"PASS": "SUPERADA", "FAIL": "FALLIDA", "INCONCLUSIVE": "INCONCLUSA"}[check["status"]]
             + " | "
             + json.dumps(check["value"], ensure_ascii=False)
             + " | "
