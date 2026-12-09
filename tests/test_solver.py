@@ -78,7 +78,7 @@ def test_audit_writes_machine_and_human_readable_reports(tmp_path):
     assert (tmp_path / "audit_report.md").exists()
 
 
-from navier_stokes.verification import verify_candidate
+from navier_stokes.verification import verify_candidate\nimport navier_stokes.verification as verification_module
 
 
 def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
@@ -89,7 +89,7 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     )
     assert result["checks"][0]["status"] == "PASS"
     assert result["checks"][1]["status"] == "PASS"
-    assert result["summary"]["checks_total"] == 9
+    assert result["summary"]["checks_total"] == 10
     assert result["summary"]["checks_failed"] == 0
     assert result["status"] == "NUMERICALLY_REPRODUCIBLE"
     assert "operations" in result
@@ -152,3 +152,30 @@ def test_independent_finite_difference_shear_matches_semidiscrete_exact_mode():
     relative_error = np.linalg.norm(solver.velocity() - exact) / np.linalg.norm(exact)
     assert relative_error < 1e-7
     assert solver.diagnostics()["divergence_rms"] < 1e-10
+
+
+def test_candidate_verification_rejects_independent_solver_disagreement(tmp_path, monkeypatch):
+    def deliberately_wrong_reference_solver(n, nu, dt, final_time):
+        wrong_field = np.zeros((3, n, n, n), dtype=np.float64)
+        return wrong_field, {
+            "all_states_finite": True,
+            "maximum_divergence_rms": 0.0,
+        }
+
+    monkeypatch.setattr(
+        verification_module,
+        "_integrate_independent_taylor_green",
+        deliberately_wrong_reference_solver,
+    )
+    result = verify_candidate(
+        n=8,
+        viscosity=0.01,
+        dt=0.0005,
+        final_time=0.002,
+        initial_report={"summary": {"numerical_status": "PASS"}},
+        output_dir=tmp_path,
+    )
+    agreement = result["checks"][-1]
+    assert agreement["name"] == "Agreement between independent spectral and finite-difference solvers"
+    assert agreement["status"] == "FAIL"
+    assert result["status"] == "INCONCLUSIVE_OR_REJECTED"
