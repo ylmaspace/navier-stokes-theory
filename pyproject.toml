@@ -14,7 +14,7 @@ dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
-desktop = ["PySide6>=6.7"]
+console = []
 
 [project.scripts]
 ns3d = "navier_stokes.cli:main"
