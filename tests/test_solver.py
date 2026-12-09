@@ -179,6 +179,6 @@ def test_candidate_verification_rejects_independent_solver_disagreement(tmp_path
         output_dir=tmp_path,
     )
     agreement = result["checks"][-1]
-    assert agreement["name"] == "Agreement between independent spectral and finite-difference solvers"
+    assert agreement["name"] == "Concordancia entre los m\u00e9todos espectral y de diferencias finitas"
     assert agreement["status"] == "FAIL"
     assert result["status"] == "INCONCLUSIVE_OR_REJECTED"

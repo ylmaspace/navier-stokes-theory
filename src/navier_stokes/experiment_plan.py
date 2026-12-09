@@ -57,5 +57,10 @@ def iter_candidate_stream(count: int | None = 100) -> Iterator[Candidate]:
 
 
 def build_candidate_matrix(max_candidates: int = 12) -> list[Candidate]:
-    """Backward-compatible list interface over the expanded parameter stream."""
+    """Build a finite candidate matrix with strict budget validation."""
+    if isinstance(max_candidates, bool) or not isinstance(max_candidates, int):
+        raise TypeError("max_candidates must be a positive integer")
+    if max_candidates < 1:
+        raise ValueError("max_candidates must be positive")
+
     return list(iter_candidate_stream(max_candidates))
