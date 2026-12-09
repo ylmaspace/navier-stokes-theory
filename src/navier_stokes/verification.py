@@ -282,6 +282,16 @@ def verify_candidate(
         "spatial operator, discrete pressure projection, and Heun RK2 time integrator.",
     )
 
+    solver_difference = _relative_difference(first, fd_tg)
+    _add_check(
+        checks, "Agreement between independent spectral and finite-difference solvers",
+        math.isfinite(solver_difference) and solver_difference < 1e-3,
+        solver_difference,
+        "relative L2 difference < 1e-3 for this finite-grid benchmark",
+        "Compare the final velocity fields from two different spatial discretizations "
+        "and time integrators, using identical initial data, viscosity, time step, and final time.",
+    )
+
     passed = sum(item["status"] == "PASS" for item in checks)
     failed = len(checks) - passed
     result = {
