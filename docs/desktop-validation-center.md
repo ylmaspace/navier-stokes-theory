@@ -29,10 +29,17 @@ It accepts only the documented NavierLab command language.
 | report dossier | Generate the Millennium evidence dossier |
 | clear | Clear the visible console |
 
-The --max option is the maximum number of deterministic parameter configurations,
-not a maximum resolution, proof strength, or optimization guarantee. The current
-sweep explores a finite grid over resolution, viscosity, and time step for the
-existing periodic unforced Taylor-Green solver.
+The --max option is the number of deterministic parameter configurations to sample
+(1..27), not a maximum resolution, proof strength, or optimization guarantee. Partial
+sweeps are evenly distributed across the full 27-point grid over resolution, viscosity,
+and time step; a one-candidate sweep uses the central configuration. Each completed
+candidate is checkpointed to JSON and Markdown so interrupted runs retain their results.
+Pass/fail checks are validation gates, not an optimization objective, so the app does
+not claim a unique or mathematically optimal parameter combination.
+
+In the frozen Windows executable, reports and experiment data are written to the
+current user's LocalAppData directory under YLMA\NavierStokesLab. In a source checkout,
+they are written under the repository root.
 
 ## Scientific boundaries
 
@@ -55,7 +62,9 @@ existing periodic unforced Taylor-Green solver.
 
 Output: dist\YLMA-NavierStokes-Lab.exe.
 
-The executable is a one-file, windowed PyInstaller build. Source-tree checks
-(Ruff, pytest, and Git) are available when launched from a source checkout;
-the frozen executable reports those checks as skipped because it is not a
-source repository. Numerical experiments and report generation remain available.
+The executable is a one-file, windowed PyInstaller build. The Windows CI job builds
+the executable and publishes it as the `YLMA-NavierStokes-Lab-Windows` workflow
+artifact after lint, formatting, compilation, and test checks. Source-tree checks
+(Ruff, pytest, and Git) are available when launched from a source checkout; the
+frozen executable reports those checks as skipped because it is not a source
+repository. Numerical experiments and report generation remain available.
