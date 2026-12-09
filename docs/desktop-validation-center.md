@@ -34,8 +34,14 @@ The --max option is the number of deterministic parameter configurations to samp
 sweeps are evenly distributed across the full 27-point grid over resolution, viscosity,
 and time step; a one-candidate sweep uses the central configuration. Each completed
 candidate is checkpointed to JSON and Markdown so interrupted runs retain their results.
-Pass/fail checks are validation gates, not an optimization objective, so the app does
-not claim a unique or mathematically optimal parameter combination.
+When an initial audit passes, the app automatically starts a second-stage verification:
+it repeats the same initial-value run from a fresh solver state, compares deterministic
+state hashes, and performs candidate-specific temporal refinement at dt, dt/2, and dt/4.
+A candidate is labelled NUMERICALLY_REPRODUCIBLE only if these finite checks pass.
+This stage still uses the same solver implementation; it is not independent code
+validation, a rigorous error bound, or a continuum proof. Pass/fail checks are gates,
+not an optimization objective, so the app does not claim a unique or mathematically
+optimal parameter combination.
 
 In the frozen Windows executable, reports and experiment data are written to the
 current user's LocalAppData directory under YLMA\NavierStokesLab. In a source checkout,
