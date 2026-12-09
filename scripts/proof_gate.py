@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "proof" / "claim_manifest.json"
 VALID_CASES = {"A", "B", "C", "D"}
-FORBIDDEN = re.compile(r"\\b(sorry|admit|axiom)\\b")
+FORBIDDEN = re.compile(r"\b(sorry|admit|axiom)\b")
 
 
 def evaluate(manifest_path: Path) -> dict:
