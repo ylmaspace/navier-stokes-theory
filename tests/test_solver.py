@@ -3,6 +3,8 @@ import pytest
 
 from navier_stokes import SpectralNavierStokes3D, taylor_green_vortex
 from navier_stokes.audit import run_audit
+from navier_stokes.experiment_plan import candidate_at, iter_candidate_stream
+from navier_stokes.finite_difference import PeriodicFiniteDifference3D
 
 
 def make_solver(n=8, nu=0.1):
@@ -87,7 +89,7 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     )
     assert result["checks"][0]["status"] == "PASS"
     assert result["checks"][1]["status"] == "PASS"
-    assert result["summary"]["checks_total"] == 7
+    assert result["summary"]["checks_total"] == 9
     assert result["summary"]["checks_failed"] == 0
     assert result["status"] == "NUMERICALLY_REPRODUCIBLE"
     assert "operations" in result
@@ -104,3 +106,49 @@ def test_candidate_verification_rejects_failed_initial_audit(tmp_path):
     )
     assert result["status"] == "REJECTED"
     assert len(result["checks"]) == 1
+
+
+
+def test_extendable_candidate_stream_is_reproducible_and_not_limited_to_27():
+    first = list(iter_candidate_stream(40))
+    second = list(iter_candidate_stream(40))
+    assert len(first) == 40
+    assert first == second
+    assert candidate_at(28) == first[27]
+    assert len(set(first)) == 40
+
+
+def test_candidate_stream_rejects_invalid_budget():
+    with pytest.raises(ValueError):
+        list(iter_candidate_stream(0))
+
+
+def test_independent_finite_difference_solver_preserves_discrete_incompressibility():
+    n = 8
+    solver = PeriodicFiniteDifference3D(n=n, viscosity=0.01)
+    solver.set_velocity(taylor_green_vortex(n))
+    for _ in range(4):
+        solver.step(0.0005)
+    diagnostics = solver.diagnostics()
+    assert diagnostics["finite"]
+    assert diagnostics["divergence_rms"] < 1e-10
+
+
+def test_independent_finite_difference_shear_matches_semidiscrete_exact_mode():
+    n = 8
+    nu = 0.01
+    dt = 0.0005
+    final_time = 0.002
+    h = 2.0 * np.pi / n
+    coordinate = np.arange(n) * h
+    _, y, _ = np.meshgrid(coordinate, coordinate, coordinate, indexing="ij")
+    initial = np.stack((np.sin(y), np.zeros_like(y), np.zeros_like(y)))
+    solver = PeriodicFiniteDifference3D(n=n, viscosity=nu)
+    solver.set_velocity(initial)
+    for _ in range(round(final_time / dt)):
+        solver.step(dt)
+    eigenvalue = 2.0 * (np.cos(h) - 1.0) / h**2
+    exact = np.exp(nu * eigenvalue * final_time) * initial
+    relative_error = np.linalg.norm(solver.velocity() - exact) / np.linalg.norm(exact)
+    assert relative_error < 1e-7
+    assert solver.diagnostics()["divergence_rms"] < 1e-10
