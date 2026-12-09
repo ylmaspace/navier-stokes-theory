@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref_name }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -34,3 +34,38 @@ jobs:
         run: pytest
       - name: Numerical audit smoke test
         run: ns3d-audit --n 8 --nu 0.01 --dt 0.0005 --final-time 0.002 --output-dir reports/ci
+
+
+  windows-package:
+    runs-on: windows-latest
+    env:
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: init.defaultObjectFormat
+      GIT_CONFIG_VALUE_0: sha256
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install application and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,desktop]"
+          python -m pip install pyinstaller
+      - name: Lint and format validation
+        run: |
+          python -m ruff check src tests run_desktop.py
+          python -m ruff format --check src tests run_desktop.py
+      - name: Test
+        run: python -m pytest -q
+      - name: Build Windows executable
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name YLMA-NavierStokes-Lab --paths src --collect-all PySide6 --collect-all numpy --collect-submodules navier_stokes run_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YLMA-NavierStokes-Lab-Windows
+          path: dist/YLMA-NavierStokes-Lab.exe
+          if-no-files-found: error
