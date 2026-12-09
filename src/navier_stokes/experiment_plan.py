@@ -1,30 +1,61 @@
-"""Deterministic, balanced finite experiment plans for the desktop research lab."""
+"""Deterministic low-discrepancy exploration of a configurable parameter space.
 
+This module generates numerical experiment configurations, not mathematical
+conjectures or proofs. The sequence is deterministic and can be extended to any
+requested finite budget, or consumed until the user stops the engine.
+"""
 from __future__ import annotations
 
-from itertools import product
+from collections.abc import Iterator
 
 Candidate = tuple[int, float, float]
 
-RESOLUTIONS = (8, 16, 24)
-VISCOSITIES = (0.005, 0.01, 0.02)
+# Spatial/time choices keep the default CPU plan practical. Viscosity is sampled
+# continuously on a logarithmic scale rather than from a tiny fixed grid.
+RESOLUTIONS = (8, 12, 16, 24, 32, 48, 64)
 TIME_STEPS = (0.000125, 0.00025, 0.0005)
 
 
-def build_candidate_matrix(max_candidates: int = 12) -> list[Candidate]:
-    """Return a deterministic, evenly distributed sample of the 27-point grid.
+def _radical_inverse(index: int, base: int) -> float:
+    value = 0.0
+    factor = 1.0 / base
+    while index:
+        index, digit = divmod(index, base)
+        value += digit * factor
+        factor /= base
+    return value
 
-    This is experiment scheduling, not mathematical optimization. For one
-    requested candidate, the central grid point is selected rather than an
-    arbitrary corner of parameter space.
+
+def candidate_at(index: int) -> Candidate:
+    """Return one reproducible Halton-sequence candidate (1-based index)."""
+    if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+        raise ValueError("candidate index must be a positive integer")
+    resolution_sample = _radical_inverse(index, 2)
+    viscosity_sample = _radical_inverse(index, 3)
+    timestep_sample = _radical_inverse(index, 5)
+    resolution_index = min(int(resolution_sample * len(RESOLUTIONS)), len(RESOLUTIONS) - 1)
+    timestep_index = min(int(timestep_sample * len(TIME_STEPS)), len(TIME_STEPS) - 1)
+    viscosity = 10.0 ** (-4.0 + 3.0 * viscosity_sample)
+    return RESOLUTIONS[resolution_index], viscosity, TIME_STEPS[timestep_index]
+
+
+def iter_candidate_stream(count: int | None = 100) -> Iterator[Candidate]:
+    """Yield a deterministic, extendable candidate stream.
+
+    count=None creates a stream that continues until its consumer stops it.
+    No finite computation budget is implied by the generator itself.
     """
-    if isinstance(max_candidates, bool) or not isinstance(max_candidates, int):
-        raise TypeError("max_candidates must be an integer")
-    full_grid = list(product(RESOLUTIONS, VISCOSITIES, TIME_STEPS))
-    if not 1 <= max_candidates <= len(full_grid):
-        raise ValueError(f"max_candidates must be between 1 and {len(full_grid)}")
-    if max_candidates == 1:
-        return [full_grid[len(full_grid) // 2]]
-    last = len(full_grid) - 1
-    indices = [round(index * last / (max_candidates - 1)) for index in range(max_candidates)]
-    return [full_grid[index] for index in indices]
+    if count is not None:
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise TypeError("count must be a positive integer or None")
+        if count < 1:
+            raise ValueError("count must be positive, or None for run-until-stopped")
+    index = 1
+    while count is None or index <= count:
+        yield candidate_at(index)
+        index += 1
+
+
+def build_candidate_matrix(max_candidates: int = 12) -> list[Candidate]:
+    """Backward-compatible list interface over the expanded parameter stream."""
+    return list(iter_candidate_stream(max_candidates))
