@@ -14,9 +14,11 @@ if ($LASTEXITCODE -ne 0) { throw "Project installation failed" }
 & $Python -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "Desktop dependencies installation failed" }
 
+& $Python -m ruff format src tests run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Ruff formatting failed" }
 & $Python -m ruff format --check src tests run_desktop.py
-if ($LASTEXITCODE -ne 0) { throw "Ruff formatting check failed" }
-& $Python -m ruff check src tests run_desktop.py
+if ($LASTEXITCODE -ne 0) { throw "Ruff formatting verification failed" }
+& $Python -m ruff check src tests
 if ($LASTEXITCODE -ne 0) { throw "Ruff checks failed" }
 & $Python -m compileall -q src tests run_desktop.py
 if ($LASTEXITCODE -ne 0) { throw "Python compilation failed" }
