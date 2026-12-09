@@ -92,7 +92,6 @@ def print_banner() -> None:
     print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
     print("[SISTEMA] El progreso se guarda automáticamente y puede recuperarse.")
     print("[AVISO] Los resultados numéricos no constituyen una demostración matemática.")
-    print("")
     print()
 
 
@@ -771,7 +770,7 @@ def _handle_control_key(engine: ResearchEngine, key: str) -> bool:
         report_folder = workspace_root() / REPORT_ROOT
         report_folder.mkdir(parents=True, exist_ok=True)
         if os.name == "nt":
-            getattr(os, "startfile")(str(report_folder))
+            os.startfile(str(report_folder))
         else:
             print(f"[INFORMES] {report_folder}")
     elif key == "q":
