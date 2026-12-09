@@ -3,37 +3,37 @@ import pytest
 from navier_stokes.experiment_plan import (
     RESOLUTIONS,
     TIME_STEPS,
-    VISCOSITIES,
     build_candidate_matrix,
+    candidate_at,
+    iter_candidate_stream,
 )
 
 
-def test_full_experiment_matrix_contains_all_27_unique_combinations():
-    candidates = build_candidate_matrix(27)
-    assert len(candidates) == 27
-    assert len(set(candidates)) == 27
-    assert {item[0] for item in candidates} == set(RESOLUTIONS)
-    assert {item[1] for item in candidates} == set(VISCOSITIES)
-    assert {item[2] for item in candidates} == set(TIME_STEPS)
-
-
-def test_partial_matrix_is_deterministic_unique_and_spans_dimensions():
-    first = build_candidate_matrix(12)
-    second = build_candidate_matrix(12)
+def test_halton_stream_is_deterministic_unique_and_extensible():
+    first = list(iter_candidate_stream(100))
+    second = list(iter_candidate_stream(100))
     assert first == second
-    assert len(first) == 12
-    assert len(set(first)) == 12
+    assert len(first) == 100
+    assert len(set(first)) == 100
     assert {item[0] for item in first} == set(RESOLUTIONS)
-    assert {item[1] for item in first} == set(VISCOSITIES)
     assert {item[2] for item in first} == set(TIME_STEPS)
+    assert all(1e-4 <= item[1] < 1e-1 for item in first)
 
 
-def test_single_candidate_uses_central_configuration():
-    assert build_candidate_matrix(1) == [(16, 0.01, 0.00025)]
+def test_stream_has_no_27_candidate_cap():
+    candidates = build_candidate_matrix(40)
+    assert len(candidates) == 40
+    assert candidates[27] == candidate_at(28)
 
 
-@pytest.mark.parametrize("value", [0, -1, 28])
-def test_candidate_count_out_of_range_is_rejected(value):
+def test_candidate_at_is_reproducible_and_one_based():
+    assert candidate_at(1) == next(iter_candidate_stream(1))
+    with pytest.raises(ValueError):
+        candidate_at(0)
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_candidate_count_must_be_positive(value):
     with pytest.raises(ValueError):
         build_candidate_matrix(value)
 
