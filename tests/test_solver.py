@@ -91,7 +91,8 @@ def test_candidate_verification_records_repeatability_and_refinement(tmp_path):
     assert result["checks"][1]["status"] == "PASS"
     assert result["summary"]["checks_total"] == 10
     assert result["summary"]["checks_failed"] == 0
-    assert result["status"] == "NUMERICALLY_REPRODUCIBLE"
+    assert result["summary"]["checks_inconclusive"] >= 1
+    assert result["status"] == "INCONCLUSIVE"
     assert (
         result["checks"][-1]["name"]
         == "Concordancia entre los métodos espectral y de diferencias finitas"
@@ -188,4 +189,4 @@ def test_candidate_verification_rejects_independent_solver_disagreement(tmp_path
         == "Concordancia entre los m\u00e9todos espectral y de diferencias finitas"
     )
     assert agreement["status"] == "FAIL"
-    assert result["status"] == "INCONCLUSIVE_OR_REJECTED"
+    assert result["status"] == "REJECTED"
