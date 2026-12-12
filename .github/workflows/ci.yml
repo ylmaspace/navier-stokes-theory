@@ -46,6 +46,12 @@ jobs:
       - name: REALITY CROSS-CHECK
         run: ns3d-reality --n 8 --nu 0.1 --dt 0.001 --final-time 0.01
 
+      - name: Unforced ABC exact-decay audit
+        run: ns3d-audit --n 8 --nu 0.01 --dt 0.0005 --final-time 0.002 --initial-condition abc-beltrami --output-dir reports/ci-abc
+
+      - name: Seeded solenoidal initial-condition smoke test
+        run: ns3d --n 8 --nu 0.01 --steps 2 --report-every 1 --initial-condition random-solenoidal --seed 42 --output results/ci-random.csv
+
       - name: Numerical audit smoke test
         if: runner.os == 'Linux'
         run: ns3d-audit --n 8 --nu 0.01 --dt 0.0005 --final-time 0.002 --output-dir reports/ci
