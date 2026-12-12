@@ -18,7 +18,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .adaptive_search import ALGORITHM_VERSION, propose_candidate
+from .adaptive_search import ALGORITHM_VERSION, candidate_score, propose_candidate
 from .audit import run_audit
 from .verification import verify_candidate
 
@@ -108,6 +108,9 @@ def _write_run_summary(
         "completed_count": len(ordered),
         "remaining_count": None if maximum is None else max(0, maximum - len(ordered)),
         "interpretation": "Finite numerical checks only; no continuum proof or global optimum.",
+        "search_algorithm": ALGORITHM_VERSION,
+        "adaptive_proposals": sum(item.get("search", {}).get("strategy") == "ELITE_NEIGHBOUR" for item in ordered),
+        "exploration_proposals": sum(item.get("search", {}).get("strategy", "").startswith("HALTON") for item in ordered),
         "results": ordered,
     }
     atomic_json(run_dir / "research_summary.json", payload)
@@ -482,6 +485,10 @@ class ResearchEngine:
             total_label = self.maximum if self.maximum is not None else "∞"
             self.current = f"{index}/{total_label} | N={n}, nu={nu:.6g}, dt={dt:g}"
             print(f"[SIMULACIÓN] [{index}/{total_label}] {self.current} | Tiempo final: 0.002")
+            print(
+                f"[APRENDIZAJE] Estrategia: {search_metadata['strategy']} | "
+                f"Origen: {search_metadata.get('parent_index') or 'exploración'}"
+            )
             output_dir = self.run_dir / f"candidate_{index:03d}"
             try:
                 report = run_audit(
@@ -564,7 +571,8 @@ class ResearchEngine:
             print(
                 f"[RESULTADO] {index}/{self.maximum if self.maximum is not None else '∞'} | "
                 f"Auditoría: {status_in_spanish(item['initial_audit_status'])} | "
-                f"Verificación: {status_in_spanish(item['verification_status'])} | Estado: {status_in_spanish(item['status'])}"
+                f"Verificación: {status_in_spanish(item['verification_status'])} | "
+                f"Score de búsqueda: {candidate_score(item):.3f} | Estado: {status_in_spanish(item['status'])}"
             )
             if item["status"] == "NUMERICALLY_CONVERGENT_LEAD":
                 open_report_in_notepad(output_dir / "verification_report.md")
