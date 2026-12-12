@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from .finite_difference import PeriodicFiniteDifference3D
+from .research_diagnostics import enstrophy_budget, trapezoid_integral
 from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 
@@ -27,16 +28,27 @@ def _integrate_taylor_green(
         raise ValueError("final_time must be an integer multiple of dt")
     solver = SpectralNavierStokes3D(n=n, viscosity=nu)
     solver.set_velocity(taylor_green_vortex(n))
-    energy_values = [solver.diagnostics(0.0).kinetic_energy]
-    divergence_values = [solver.diagnostics(0.0).divergence_rms]
+    first = solver.diagnostics(0.0, dt)
+    times = [0.0]
+    energy_values = [first.kinetic_energy]
+    enstrophy_values = [first.enstrophy]
+    stretching_values = [first.vorticity_stretching]
+    enstrophy_dissipation_values = [first.enstrophy_dissipation]
+    vorticity_max_values = [first.max_vorticity]
+    divergence_values = [first.divergence_rms]
     dissipation_residuals = []
     finite = True
     for step in range(1, steps + 1):
         solver.step(dt)
         state = solver.velocity_hat
-        finite = finite and bool(np.all(np.isfinite(state)))
+        finite = finite and bool(state is not None and np.all(np.isfinite(state)))
         diag = solver.diagnostics(step * dt, dt)
+        times.append(step * dt)
         energy_values.append(diag.kinetic_energy)
+        enstrophy_values.append(diag.enstrophy)
+        stretching_values.append(diag.vorticity_stretching)
+        enstrophy_dissipation_values.append(diag.enstrophy_dissipation)
+        vorticity_max_values.append(diag.max_vorticity)
         divergence_values.append(diag.divergence_rms)
         dissipation_residuals.append(
             abs(diag.viscous_dissipation - 2.0 * nu * diag.enstrophy)
@@ -44,10 +56,24 @@ def _integrate_taylor_green(
         )
         if not finite:
             break
+
+    complete = len(times) == steps + 1
+    if complete:
+        bkm_sampled_integral = trapezoid_integral(times, vorticity_max_values)
+        enstrophy_budget_result = enstrophy_budget(
+            times,
+            enstrophy_values,
+            stretching_values,
+            enstrophy_dissipation_values,
+        )
+    else:
+        bkm_sampled_integral = None
+        enstrophy_budget_result = None
+
     metrics = {
         "steps_completed": len(energy_values) - 1,
         "steps_requested": steps,
-        "all_states_finite": finite and len(energy_values) == steps + 1,
+        "all_states_finite": finite and complete,
         "maximum_divergence_rms": max(divergence_values),
         "maximum_energy_increase": max(
             (right - left for left, right in pairwise(energy_values)), default=0.0
@@ -55,7 +81,9 @@ def _integrate_taylor_green(
         "maximum_dissipation_identity_residual": max(dissipation_residuals, default=0.0),
         "initial_energy": energy_values[0],
         "final_energy": energy_values[-1],
-        "maximum_vorticity": solver.diagnostics(len(energy_values) * dt - dt).max_vorticity,
+        "maximum_vorticity": max(vorticity_max_values),
+        "sampled_bkm_vorticity_sup_time_integral": bkm_sampled_integral,
+        "enstrophy_budget": enstrophy_budget_result,
     }
     return solver.velocity(), metrics
 
@@ -355,10 +383,52 @@ def verify_candidate(
                 _relative_difference(first, fd_tg)
             ),
         },
+        "bkm_time_refinement_diagnostic": {
+            "dt": coarse_metrics["sampled_bkm_vorticity_sup_time_integral"],
+            "dt_half": medium_metrics["sampled_bkm_vorticity_sup_time_integral"],
+            "dt_quarter": fine_metrics["sampled_bkm_vorticity_sup_time_integral"],
+            "relative_change_dt_to_half": (
+                abs(
+                    coarse_metrics["sampled_bkm_vorticity_sup_time_integral"]
+                    - medium_metrics["sampled_bkm_vorticity_sup_time_integral"]
+                )
+                / max(
+                    abs(medium_metrics["sampled_bkm_vorticity_sup_time_integral"]),
+                    1e-30,
+                )
+                if coarse_metrics["sampled_bkm_vorticity_sup_time_integral"] is not None
+                and medium_metrics["sampled_bkm_vorticity_sup_time_integral"] is not None
+                else None
+            ),
+            "relative_change_half_to_quarter": (
+                abs(
+                    medium_metrics["sampled_bkm_vorticity_sup_time_integral"]
+                    - fine_metrics["sampled_bkm_vorticity_sup_time_integral"]
+                )
+                / max(
+                    abs(fine_metrics["sampled_bkm_vorticity_sup_time_integral"]),
+                    1e-30,
+                )
+                if medium_metrics["sampled_bkm_vorticity_sup_time_integral"] is not None
+                and fine_metrics["sampled_bkm_vorticity_sup_time_integral"] is not None
+                else None
+            ),
+            "enstrophy_budgets": {
+                "dt": coarse_metrics["enstrophy_budget"],
+                "dt_half": medium_metrics["enstrophy_budget"],
+                "dt_quarter": fine_metrics["enstrophy_budget"],
+            },
+            "status": "FINITE_GRID_SAMPLED_DIAGNOSTIC_ONLY",
+            "limitation": (
+                "Temporal refinement of sampled values does not certify the continuum "
+                "BKM integral or any global regularity statement."
+            ),
+        },
         "limitations": [
             "The reference solver is an independent discretization and integrator, but is not independently certified CFD software.",
             "The finite-difference cross-check is performed on selected finite-grid trajectories and benchmark data only.",
             "Temporal and spatial refinement do not supply rigorous continuum error bounds.",
+            "The sampled time integral of the finite-grid maximum vorticity is not a continuum BKM bound.",
             "No theorem over all admissible initial data or forcing is produced.",
             "Passing this battery is a numerical research lead only, never an automatic Millennium Problem solution.",
         ],
