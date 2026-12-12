@@ -18,13 +18,32 @@ import numpy as np
 from .initial_conditions import make_initial_condition
 from .research_diagnostics import enstrophy_budget, trapezoid_integral
 from .scientific_filters import (
-    _rectangular_dealiasing_tail_fraction,
     cfl_bound,
     divergence_bound,
     finite_values,
     spatial_convergence,
 )
 from .solver import SpectralNavierStokes3D
+
+
+def _rectangular_dealiasing_tail_fraction(field: np.ndarray) -> float:
+    """Measure energy outside the solver's actual componentwise 2/3 mask."""
+    values = np.asarray(field, dtype=np.float64)
+    if values.ndim != 4 or values.shape[0] != 3 or len(set(values.shape[1:])) != 1:
+        raise ValueError("velocity field must have shape (3, N, N, N)")
+    if not np.all(np.isfinite(values)):
+        raise ValueError("velocity field must be finite")
+    n = values.shape[1]
+    modes = np.fft.fftfreq(n) * n
+    mx, my, mz = np.meshgrid(modes, modes, modes, indexing="ij")
+    retained = (
+        (np.abs(mx) <= n // 3)
+        & (np.abs(my) <= n // 3)
+        & (np.abs(mz) <= n // 3)
+    )
+    energy = np.sum(np.abs(np.fft.fftn(values, axes=(1, 2, 3))) ** 2, axis=0)
+    total = float(np.sum(energy))
+    return 0.0 if total == 0.0 else float(np.sum(energy[~retained]) / total)
 
 
 def _check(name, passed, value, threshold, meaning):
