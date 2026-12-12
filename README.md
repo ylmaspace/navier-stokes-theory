@@ -13,7 +13,7 @@ py -3.12 -m venv .venv
 Después inicia el laboratorio:
 
 ```powershell
-.\.venv\Scripts\python.exe run_desktop.py
+.\.venv\Scripts\python.exe run.py
 ```
 
 Al abrirse, solo tendrás que elegir entre **1 y 11 investigaciones** o **MAX** para mantenerlo funcionando hasta detenerlo. No necesitas escribir comandos para arrancar. Si una investigación supera todas las comprobaciones configuradas, su informe se abrirá automáticamente en el Bloc de notas.
@@ -75,6 +75,31 @@ certification or a proof of a continuum theorem. Quantum packages are not used t
 the classical Navier-Stokes equations.
 
 See [docs/SCIENTIFIC_VERIFICATION.md](docs/SCIENTIFIC_VERIFICATION.md).
+
+## Unforced vorticity research (v0.4)
+
+The audit and command-line runner support three periodic, unforced initial-data families:
+Taylor-Green, ABC Beltrami, and seeded random solenoidal fields. The ABC field is a
+Beltrami benchmark with an analytic exponential viscous-decay reference. The random
+family is reproducible for a fixed seed; spatial refinement is deliberately INCONCLUSIVE
+because independent grid-size realizations are not a common nested initial datum.
+
+Every solver diagnostic records vortex-stretching production
+\(\langle\omega\cdot S\omega\rangle\), viscous enstrophy dissipation
+\(\nu\langle|\nabla\omega|^2\rangle\), and their difference. Reports include
+the sampled enstrophy budget, the sampled time integral of \(\|\omega\|_\infty\)
+(BKM-related diagnostic), and low/middle/high Fourier energy fractions.
+
+Example commands:
+
+    ns3d-audit --n 12 --nu 0.01 --dt 0.0005 --final-time 0.01 --initial-condition abc-beltrami
+    ns3d --n 16 --nu 0.01 --steps 100 --initial-condition random-solenoidal --seed 42
+
+The BKM-related finite-grid integral and all enstrophy/energy budget residuals are
+diagnostics of a sampled numerical trajectory only. They are not continuum bounds,
+not proof of global regularity, and not proof of blow-up. The solver has no forcing
+term; each report explicitly records f=0. See
+[docs/SCIENTIFIC_VERIFICATION.md](docs/SCIENTIFIC_VERIFICATION.md).
 
 ## Current limitations
 
