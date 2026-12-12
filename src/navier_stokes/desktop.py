@@ -18,8 +18,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .adaptive_search import ALGORITHM_VERSION, propose_candidate
 from .audit import run_audit
-from .experiment_plan import iter_candidate_stream
 from .verification import verify_candidate
 
 APP_NAME = "Navier-Stokes Research Engine"
@@ -27,7 +27,8 @@ REPORT_ROOT = Path("reports")
 RESEARCH_ROOT = REPORT_ROOT / "research"
 CHECKPOINT_PATH = RESEARCH_ROOT / "active_checkpoint.json"
 DOSSIER_PATH = REPORT_ROOT / "millennium_prize_dossier.md"
-PLAN_VERSION = "halton-parameter-stream-v1"
+PLAN_VERSION = "adaptive-elite-halton-v1"
+LEGACY_PLAN_VERSION = "halton-parameter-stream-v1"
 
 
 def workspace_root() -> Path:
@@ -117,7 +118,8 @@ def _write_run_summary(
         f"- Generated UTC: {payload['generated_utc']}",
         f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
-        "- Search: deterministic Halton stream; viscosity sampled logarithmically.",
+        "- Search: deterministic adaptive elite-neighbour search with 25% Halton exploration.
+        "- Learning ranks outcomes only; scientific acceptance thresholds are unchanged."",
         f"- Candidate budget: {maximum if maximum is not None else 'until stopped'}.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.",
         "",
@@ -387,7 +389,7 @@ class ResearchEngine:
                 candidate = json.loads(checkpoint.read_text(encoding="utf-8"))
                 if (
                     candidate.get("maximum") == maximum
-                    and candidate.get("plan_version") == PLAN_VERSION
+                    and candidate.get("plan_version") in {PLAN_VERSION, LEGACY_PLAN_VERSION}
                     and candidate.get("state") != "COMPLETED"
                 ):
                     payload = candidate
@@ -433,6 +435,7 @@ class ResearchEngine:
             "state": state,
             "maximum": self.maximum,
             "plan_version": PLAN_VERSION,
+            "search_algorithm": ALGORITHM_VERSION,
             "run_dir": str(self.run_dir.relative_to(workspace_root())),
             "completed": len(self.results),
             "updated_utc": datetime.now(UTC).isoformat(),
@@ -464,9 +467,13 @@ class ResearchEngine:
             f"[MOTOR ACTIVO] Motor en marcha | Presupuesto: {total_label} | "
             f"Recuperadas: {len(completed_indices)}"
         )
-        for index, (n, nu, dt) in enumerate(iter_candidate_stream(self.maximum), 1):
+        index = 1
+        while self.maximum is None or index <= self.maximum:
             if index in completed_indices:
+                index += 1
                 continue
+            candidate, search_metadata = propose_candidate(index, self.results)
+            n, nu, dt = candidate
             if not self._wait_boundary():
                 break
             total_label = self.maximum if self.maximum is not None else "∞"
@@ -522,6 +529,9 @@ class ResearchEngine:
                     "checks_passed": report["summary"]["checks_passed"],
                     "checks_failed": report["summary"]["checks_failed"],
                     "checks_total": report["summary"]["checks_total"],
+                    "failed_checks": [check.get("name") for check in report.get("checks", []) if check.get("status") == "FAIL"],
+                    "inconclusive_checks": [check.get("name") for check in report.get("checks", []) if check.get("status") == "INCONCLUSIVE"],
+                    "search": search_metadata,
                     "initial_audit_status": audit_status,
                     "verification_status": verification_status,
                     "status": status,
@@ -536,6 +546,7 @@ class ResearchEngine:
                     "checks_passed": 0,
                     "checks_failed": 1,
                     "checks_total": 1,
+                    "search": search_metadata,
                     "initial_audit_status": "ERROR",
                     "verification_status": "NOT_RUN",
                     "screening_decision": "ERROR",
@@ -556,6 +567,7 @@ class ResearchEngine:
                 open_report_in_notepad(output_dir / "verification_report.md")
             if self.stop_event.is_set():
                 break
+            index += 1
         final_state = "STOPPED" if self.stop_event.is_set() else "COMPLETED"
         self.state = final_state
         self._save_checkpoint(final_state, write_summary=True)
