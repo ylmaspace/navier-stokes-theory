@@ -96,7 +96,7 @@ def propose_candidate(index: int, history: Sequence[dict]) -> tuple[Candidate, d
 
     pool = ranked[: min(ELITE_POOL_SIZE, len(ranked))]
     for attempt in range(max(16, len(pool) * 4)):
-        parent = pool[(index + attempt) % len(pool)]
+        parent = pool[attempt % len(pool)]
         sample_index = index + attempt * 17
         n_position = RESOLUTIONS.index(int(parent["n"]))
         dt_position = TIME_STEPS.index(float(parent["dt"]))
