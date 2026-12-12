@@ -89,7 +89,7 @@ def print_banner() -> None:
     print("[SISTEMA] Motor principal: Fourier pseudoespectral 3D / RK4")
     print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
     print("[SISTEMA] Modelo: periódico y no forzado (f=0); auditorías TG, ABC y aleatoria solenoidal")
-    print("[SISTEMA] Exploración: secuencia Halton reproducible + presupuesto ampliable")
+    print("[SISTEMA] Búsqueda adaptativa: élites + exploración Halton reproducible")
     print(f"[CARPETA] Datos e informes: {workspace_root()}")
     print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
     print("[SISTEMA] El progreso se guarda automáticamente y puede recuperarse.")
@@ -311,14 +311,17 @@ def generate_millennium_dossier(root: Path | None = None) -> Path:
     lines += [
         "## How the research engine operates",
         "",
-        "1. It selects the next reproducible configuration from an extendable Halton low-discrepancy sequence.",
+        "1. It uses eight Halton warm-up samples, then ranks prior outcomes and perturbs elite configurations.",
+        "   Every fourth sample is reserved for low-discrepancy exploration to reduce premature convergence.",
+        "   The ranking score guides sampling only; it never changes scientific acceptance thresholds.",
         "2. It executes the first-stage audit and records every check and threshold.",
         "3. If any screening check fails, the candidate is rejected and the engine advances.",
         "4. If every screening check passes, the candidate is labelled PROMISING and escalated.",
         "5. The deeper battery repeats fresh runs, refines the time step, and cross-checks",
         "   trajectories with a separate centered finite-difference/Heun reference solver.",
-        "6. All reports are retained as Markdown and JSON for reproducibility and review.",
-        "7. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.",
+        "6. Candidate provenance, failed checks, ranking scores, and search strategy are recorded.",
+        "7. All reports are retained as Markdown and JSON for reproducibility and review.",
+        "8. The separate proof gate tracks formal obligations and expert-review evidence; it never declares a theorem solved.",
         "",
         "## What would be required for a genuine Millennium solution",
         "",
