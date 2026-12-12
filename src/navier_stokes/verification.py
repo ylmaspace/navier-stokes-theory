@@ -240,7 +240,7 @@ def verify_candidate(
         temporal_status, temporal_diagnostic = "INCONCLUSIVE", "FINE_ERROR_UNRESOLVED"
     else:
         ratio = e_coarse / e_fine
-        observed_order = math.log(ratio, 2.0) if ratio > 0.0 else None
+        observed_order = math.log2(ratio) if ratio > 0.0 else None
         temporal_status = ("PASS" if e_fine < e_coarse and observed_order is not None
                            and 3.25 <= observed_order <= 4.75 else "FAIL")
         temporal_diagnostic = "OBSERVED_ORDER_CHECKED"
