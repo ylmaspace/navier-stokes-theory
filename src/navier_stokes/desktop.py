@@ -118,8 +118,8 @@ def _write_run_summary(
         f"- Generated UTC: {payload['generated_utc']}",
         f"- Completed: {len(ordered)}/{maximum if maximum is not None else 'unbounded'}",
         "- Scope: periodic, unforced Taylor-Green baseline.",
-        "- Search: deterministic adaptive elite-neighbour search with 25% Halton exploration.
-        "- Learning ranks outcomes only; scientific acceptance thresholds are unchanged."",
+        "- Search: deterministic adaptive elite-neighbour search with 25% Halton exploration.",
+        "- Learning ranks outcomes only; scientific acceptance thresholds are unchanged.",
         f"- Candidate budget: {maximum if maximum is not None else 'until stopped'}.",
         "- Status: exploratory numerical evidence only; NOT A CONTINUUM PROOF.",
         "",
