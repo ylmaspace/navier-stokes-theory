@@ -18,7 +18,7 @@ import numpy as np
 from .initial_conditions import make_initial_condition
 from .research_diagnostics import enstrophy_budget, trapezoid_integral
 from .scientific_filters import (
-    aliasing_tail_fraction,
+    _rectangular_dealiasing_tail_fraction,
     cfl_bound,
     divergence_bound,
     finite_values,
@@ -284,17 +284,14 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
             "Track every time-step energy increment for this unforced periodic benchmark.",
         )
     )
+    dealiasing_tail = _rectangular_dealiasing_tail_fraction(field)
     checks.append(
         _check(
-            "Cola espectral fuera de la banda retenida",
-            aliasing_tail_fraction(
-                np.sum(np.abs(np.fft.fftn(field, axes=(1, 2, 3))) ** 2, axis=0)
-            ) <= 1e-12,
-            aliasing_tail_fraction(
-                np.sum(np.abs(np.fft.fftn(field, axes=(1, 2, 3))) ** 2, axis=0)
-            ),
-            "energy fraction outside the 2/3 retained band <= 1e-12",
-            "Measure high-mode energy in the final field; this is a finite-grid aliasing diagnostic.",
+            "Energía fuera de la máscara rectangular 2/3",
+            dealiasing_tail <= 1e-12,
+            dealiasing_tail,
+            "energy fraction outside the componentwise 2/3 mask <= 1e-12",
+            "Checks the exact rectangular truncation mask used by this solver, not a radial cutoff.",
         )
     )
 
