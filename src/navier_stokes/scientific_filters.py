@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Iterable
+from itertools import pairwise
 
 import numpy as np
 
@@ -381,7 +382,7 @@ def at_least_three_resolutions(values: Iterable[int]) -> FilterResult:
         len(items) >= 3
         and all(isinstance(item, int) and not isinstance(item, bool) and item > 0
                 for item in items)
-        and all(right > left for left, right in zip(items, items[1:]))
+        and all(right > left for left, right in pairwise(items))
     )
     return _result(
         "resolution_sequence",
