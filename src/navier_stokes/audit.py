@@ -137,7 +137,7 @@ def _run_flow(n, nu, dt, final_time, initial_condition="taylor-green", seed=0):
         energy_relative_residual = None
 
     maximum_energy_increase = max(
-        (right - left for left, right in zip(energy_values, energy_values[1:])),
+        (right - left for left, right in pairwise(energy_values)),
         default=0.0,
     )
     trajectory = {
