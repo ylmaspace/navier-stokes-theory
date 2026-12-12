@@ -416,7 +416,7 @@ def run_audit(n=8, viscosity=0.01, dt=0.0005, final_time=0.01, output_dir="repor
     failed = sum(c["status"] == "FAIL" for c in checks)
     inconclusive = sum(c["status"] == "INCONCLUSIVE" for c in checks)
     report = {
-        "title": "Navier-Stokes Lab Navier–Stokes Lab — Auditoría numérica",
+        "title": "Navier–Stokes Lab — Auditoría numérica",
         "generated_utc": datetime.now(UTC).isoformat(),
         "version": "0.4.0",
         "report_schema_version": 2,
