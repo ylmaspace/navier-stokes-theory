@@ -9,9 +9,9 @@ from .solver import SpectralNavierStokes3D, taylor_green_vortex
 
 __all__ = [
     "SpectralNavierStokes3D",
-    "taylor_green_vortex",
     "abc_beltrami_vortex",
-    "random_solenoidal_vortex",
     "make_initial_condition",
+    "random_solenoidal_vortex",
+    "taylor_green_vortex",
 ]
 __version__ = "0.4.0"
