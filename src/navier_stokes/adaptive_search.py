@@ -10,9 +10,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .experiment_plan import (
-    Candidate,
     RESOLUTIONS,
     TIME_STEPS,
+    Candidate,
     _radical_inverse,
     candidate_at,
 )
