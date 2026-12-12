@@ -57,15 +57,28 @@ def propose_candidate(index: int, history: Sequence[dict]) -> tuple[Candidate, d
         if all(key in item for key in ("n", "nu", "dt"))
     }
 
-    if index <= WARMUP_CANDIDATES or index % EXPLORATION_PERIOD == 0 or not history:
+    if index <= WARMUP_CANDIDATES:
         candidate = candidate_at(index)
         return candidate, {
             "algorithm": ALGORITHM_VERSION,
-            "strategy": "HALTON_EXPLORATION",
+            "strategy": "HALTON_WARMUP",
             "parent_index": None,
             "parent_score": None,
             "ranking_only": True,
         }
+
+    if index % EXPLORATION_PERIOD == 0 or not history:
+        for offset in range(1000):
+            candidate = candidate_at(index + offset * 31)
+            if _candidate_key(candidate) not in used:
+                return candidate, {
+                    "algorithm": ALGORITHM_VERSION,
+                    "strategy": "HALTON_EXPLORATION",
+                    "parent_index": None,
+                    "parent_score": None,
+                    "ranking_only": True,
+                }
+        raise RuntimeError("Unable to find a unique Halton exploration candidate")
 
     ranked = sorted(
         (item for item in history if all(key in item for key in ("n", "nu", "dt"))),
