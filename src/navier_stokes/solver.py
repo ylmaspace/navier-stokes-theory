@@ -44,6 +44,9 @@ class Diagnostics:
     divergence_rms: float
     cfl: float
     viscous_dissipation: float
+    vorticity_stretching: float
+    enstrophy_dissipation: float
+    enstrophy_balance_rate: float
 
 
 class SpectralNavierStokes3D:
@@ -190,28 +193,64 @@ class SpectralNavierStokes3D:
 
         uhat = self._require_state()
         u = self.velocity()
-        derivatives = [
-            [np.fft.ifftn(1j * k * uhat[c]).real for k in (self.kx, self.ky, self.kz)]
-            for c in range(3)
+        wave_numbers = (self.kx, self.ky, self.kz)
+        gradient = [
+            [np.fft.ifftn(1j * wave_numbers[j] * uhat[i]).real for j in range(3)]
+            for i in range(3)
         ]
-        omega_x = derivatives[2][1] - derivatives[1][2]
-        omega_y = derivatives[0][2] - derivatives[2][0]
-        omega_z = derivatives[1][0] - derivatives[0][1]
-        omega_sq = omega_x**2 + omega_y**2 + omega_z**2
+        omega_hat = np.stack(
+            (
+                1j * (self.ky * uhat[2] - self.kz * uhat[1]),
+                1j * (self.kz * uhat[0] - self.kx * uhat[2]),
+                1j * (self.kx * uhat[1] - self.ky * uhat[0]),
+            )
+        )
+        omega = np.fft.ifftn(omega_hat, axes=(1, 2, 3)).real
+        omega_sq = np.sum(omega * omega, axis=0)
         energy = 0.5 * float(np.mean(np.sum(u * u, axis=0)))
         enstrophy = 0.5 * float(np.mean(omega_sq))
         max_vorticity = float(np.sqrt(np.max(omega_sq)))
 
-        divergence_hat = 1j * self.kx * uhat[0] + 1j * self.ky * uhat[1] + 1j * self.kz * uhat[2]
+        divergence_hat = (
+            1j * self.kx * uhat[0] + 1j * self.ky * uhat[1] + 1j * self.kz * uhat[2]
+        )
         divergence = np.fft.ifftn(divergence_hat).real
         divergence_rms = float(np.sqrt(np.mean(divergence**2)))
-        # CFL uses max_x (|u_1|+|u_2|+|u_3|) dt / dx.
         advective_rate = float(np.max(np.sum(np.abs(u), axis=0))) / self.dx
         cfl = 0.0 if dt is None else advective_rate * dt
+
         gradient_sq_mean = sum(
-            float(np.mean(d * d)) for component in derivatives for d in component
+            float(np.mean(component_derivative**2))
+            for component in gradient
+            for component_derivative in component
         )
         viscous_dissipation = self.nu * gradient_sq_mean
+
+        # (1/2) d_t <|omega|^2> = <omega . S omega> - nu <|grad omega|^2>.
+        stretching_density = np.zeros_like(omega[0])
+        for i in range(3):
+            for j in range(3):
+                strain_ij = 0.5 * (gradient[i][j] + gradient[j][i])
+                stretching_density += omega[i] * strain_ij * omega[j]
+        vorticity_stretching = float(np.mean(stretching_density))
+
+        omega_gradient_sq_mean = 0.0
+        for component in range(3):
+            for wave_number in wave_numbers:
+                derivative = np.fft.ifftn(
+                    1j * wave_number * omega_hat[component]
+                ).real
+                omega_gradient_sq_mean += float(np.mean(derivative**2))
+        enstrophy_dissipation = self.nu * omega_gradient_sq_mean
+        enstrophy_balance_rate = vorticity_stretching - enstrophy_dissipation
+
+        values = (
+            energy, enstrophy, max_vorticity, divergence_rms, cfl,
+            viscous_dissipation, vorticity_stretching,
+            enstrophy_dissipation, enstrophy_balance_rate,
+        )
+        if not all(math.isfinite(value) for value in values):
+            raise FloatingPointError("non-finite diagnostic value detected")
 
         return Diagnostics(
             time=time,
@@ -221,4 +260,29 @@ class SpectralNavierStokes3D:
             divergence_rms=divergence_rms,
             cfl=float(cfl),
             viscous_dissipation=float(viscous_dissipation),
+            vorticity_stretching=vorticity_stretching,
+            enstrophy_dissipation=float(enstrophy_dissipation),
+            enstrophy_balance_rate=float(enstrophy_balance_rate),
         )
+
+    def spectral_energy_bands(self) -> dict[str, float]:
+        """Return finite-grid kinetic-energy fractions in radial Fourier bands."""
+        uhat = self._require_state()
+        spectral_energy = np.sum(np.abs(uhat) ** 2, axis=0)
+        total = float(np.sum(spectral_energy))
+        if not math.isfinite(total):
+            raise FloatingPointError("non-finite spectral energy")
+        if total == 0.0:
+            return {"low": 0.0, "middle": 0.0, "high": 0.0}
+
+        modes = np.fft.fftfreq(self.n) * self.n
+        mx, my, mz = np.meshgrid(modes, modes, modes, indexing="ij")
+        radius = np.sqrt(mx * mx + my * my + mz * mz)
+        low_edge = self.n / 6.0
+        middle_edge = self.n / 3.0
+        low = float(np.sum(spectral_energy[radius <= low_edge]) / total)
+        middle = float(
+            np.sum(spectral_energy[(radius > low_edge) & (radius <= middle_edge)]) / total
+        )
+        high = float(np.sum(spectral_energy[radius > middle_edge]) / total)
+        return {"low": low, "middle": middle, "high": high}
