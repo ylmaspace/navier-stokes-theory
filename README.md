@@ -37,8 +37,14 @@ The 3D incompressible equations on a periodic domain are
 
 The project prioritizes transparent discretizations, convergence studies, invariant/energy diagnostics, and independent verification. The primary solver uses periodic Fourier pseudo-spectral experiments on CPU. A separate
 centered finite-difference/Heun reference solver is used for independent finite-grid
-cross-checks. The candidate explorer uses a deterministic low-discrepancy sequence with
-finite-budget or run-until-stopped operation.
+cross-checks. The candidate explorer uses a deterministic adaptive search with finite-budget or
+run-until-stopped operation. It begins with eight Halton warm-up samples, ranks prior
+experiments by their finite-grid screening outcomes, then proposes local variations
+around the best-ranked configurations. Every fourth proposal is reserved for Halton
+exploration to preserve coverage. The learning score is a sampling heuristic only:
+it never changes any scientific threshold or acceptance decision. Candidate history,
+proposal provenance, and failed/inconclusive check names are stored in the run records
+and checkpoint, so the search resumes with its learned history.
 
 ## Repository map
 
