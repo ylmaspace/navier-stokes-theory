@@ -33,10 +33,14 @@ def abc_beltrami_vortex(
         or wave_number > n // 3
     ):
         raise ValueError("wave_number must be an integer in [1, n//3]")
-    if len(amplitudes) != 3:
+    try:
+        values = tuple(amplitudes)
+    except TypeError as exc:
+        raise ValueError("amplitudes must contain exactly three real values") from exc
+    if len(values) != 3:
         raise ValueError("amplitudes must contain exactly three real values")
     try:
-        a, b, c = (float(value) for value in amplitudes)
+        a, b, c = (float(value) for value in values)
     except (TypeError, ValueError) as exc:
         raise ValueError("amplitudes must contain three real values") from exc
     if not all(math.isfinite(value) for value in (a, b, c)) or a == b == c == 0.0:
