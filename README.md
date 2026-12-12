@@ -6,7 +6,7 @@ En Windows, prepara el entorno una sola vez:
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,science]"
 .\.venv\Scripts\python.exe -m pip install -r requirements-desktop.txt
 ```
 
@@ -64,7 +64,7 @@ python -m navier_stokes --help
 ns3d-reality --n 16 --nu 0.1 --dt 0.001 --final-time 0.01
 ```
 
-## Scientific verification v0.3
+## Scientific verification v0.4
 
 The verification engine uses PASS, FAIL, and INCONCLUSIVE states. Refinement errors
 below the numerical resolution floor are INCONCLUSIVE, never automatic passes.
