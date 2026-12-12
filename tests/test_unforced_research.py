@@ -129,7 +129,7 @@ def test_17_trapezoid_integral_handles_constant_history():
 
 
 def test_18_trapezoid_integral_handles_irregular_samples():
-    assert trapezoid_integral([0, 1, 3], [0, 2, 2]) == pytest.approx(4.0)
+    assert trapezoid_integral([0, 1, 3], [0, 2, 2]) == pytest.approx(5.0)
 
 
 def test_19_trapezoid_integral_rejects_nonmonotone_time():
