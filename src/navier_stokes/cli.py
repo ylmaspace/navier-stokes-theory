@@ -6,7 +6,8 @@ import argparse
 import csv
 from pathlib import Path
 
-from .solver import SpectralNavierStokes3D, taylor_green_vortex
+from .initial_conditions import make_initial_condition
+from .solver import SpectralNavierStokes3D
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +26,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--steps", type=int, default=100, help="number of time steps (default: 100)"
     )
-    parser.add_argument("--output", type=Path, default=Path("results/taylor_green.csv"))
+    parser.add_argument(
+        "--initial-condition",
+        choices=("taylor-green", "abc-beltrami", "random-solenoidal"),
+        default="taylor-green",
+    )
+    parser.add_argument("--seed", type=int, default=0, help="random-field seed (default: 0)")
+    parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--report-every", type=int, default=10)
     return parser
 
@@ -39,9 +46,12 @@ def main() -> None:
     if args.dt_max is not None and args.dt_max <= 0.0:
         raise SystemExit("--dt-max must be positive")
 
+    if args.seed < 0:
+        raise SystemExit("--seed must be non-negative")
     solver = SpectralNavierStokes3D(args.n, args.nu)
-    solver.set_velocity(taylor_green_vortex(args.n))
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    solver.set_velocity(make_initial_condition(args.initial_condition, args.n, seed=args.seed))
+    output_path = args.output or Path("results") / f"{args.initial_condition}.csv"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     fields = [
         "step",
@@ -52,8 +62,11 @@ def main() -> None:
         "divergence_rms",
         "cfl",
         "viscous_dissipation",
+        "vorticity_stretching",
+        "enstrophy_dissipation",
+        "enstrophy_balance_rate",
     ]
-    with args.output.open("w", newline="", encoding="utf-8") as handle:
+    with output_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         first_dt = (
@@ -86,7 +99,7 @@ def main() -> None:
                     f"div={diag.divergence_rms:.3e} CFL={diag.cfl:.3e}"
                 )
 
-    print(f"Saved diagnostics to {args.output}")
+    print(f"Saved diagnostics to {output_path}")
 
 
 if __name__ == "__main__":
