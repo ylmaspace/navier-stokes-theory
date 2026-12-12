@@ -211,3 +211,21 @@ def test_26_random_audit_does_not_claim_spatial_convergence(tmp_path):
     ]
     assert len(spatial_checks) == 1
     assert spatial_checks[0]["status"] == "INCONCLUSIVE"
+
+
+
+def test_27_abc_rejects_nonsequence_amplitudes():
+    with pytest.raises(ValueError, match="amplitudes"):
+        abc_beltrami_vortex(12, amplitudes=None)
+
+
+def test_28_deep_verification_records_sampled_bkm_and_enstrophy_budget():
+    from navier_stokes.verification import _integrate_taylor_green
+
+    _, metrics = _integrate_taylor_green(
+        n=8, nu=0.01, dt=0.0005, final_time=0.002
+    )
+    assert metrics["all_states_finite"] is True
+    assert metrics["sampled_bkm_vorticity_sup_time_integral"] > 0.0
+    assert metrics["enstrophy_budget"] is not None
+    assert metrics["enstrophy_budget"]["relative_residual"] >= 0.0
