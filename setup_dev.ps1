@@ -10,8 +10,8 @@ Write-Host "`n[1/6] Updating pip..." -ForegroundColor Cyan
 & $Python -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 
-Write-Host "`n[2/6] Installing the project and development dependencies..." -ForegroundColor Cyan
-& $Python -m pip install -e ".[dev]"
+Write-Host "`n[2/6] Installing the project, development and science dependencies..." -ForegroundColor Cyan
+& $Python -m pip install -e ".[dev,science]"
 if ($LASTEXITCODE -ne 0) { throw "Project installation failed." }
 
 Write-Host "`n[3/6] Checking Python syntax..." -ForegroundColor Cyan
