@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from .experiment_plan import Candidate, RESOLUTIONS, TIME_STEPS, _radical_inverse, candidate_at
+from .experiment_plan import (
+    Candidate,
+    RESOLUTIONS,
+    TIME_STEPS,
+    _radical_inverse,
+    candidate_at,
+)
 
 ALGORITHM_VERSION = "adaptive-elite-halton-v1"
 WARMUP_CANDIDATES = 8
