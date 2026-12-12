@@ -32,9 +32,9 @@ def run_reality_cross_check(
         raise ValueError("final_time must be an integer multiple of dt")
 
     try:
-        from scipy.integrate import solve_ivp
-        import sympy as sp
         import mpmath as mp
+        import sympy as sp
+        from scipy.integrate import solve_ivp
     except ImportError as exc:
         raise RuntimeError(
             "Install the scientific dependencies with: python -m pip install -e '.[science]'"
