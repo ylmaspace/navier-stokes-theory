@@ -42,3 +42,81 @@ def test_candidate_count_must_be_positive(value):
 def test_candidate_count_must_be_an_integer(value):
     with pytest.raises(TypeError):
         build_candidate_matrix(value)
+
+
+def test_adaptive_search_is_reproducible_and_learns_from_ranked_history():
+    from navier_stokes.adaptive_search import (
+        ALGORITHM_VERSION,
+        candidate_score,
+        propose_candidate,
+    )
+
+    history = []
+    for index in range(1, 9):
+        n, nu, dt = candidate_at(index)
+        history.append(
+            {
+                "index": index,
+                "n": n,
+                "nu": nu,
+                "dt": dt,
+                "checks_passed": 8 if index == 3 else 5,
+                "checks_total": 10,
+                "initial_audit_status": "PASS" if index == 3 else "FAIL",
+                "verification_status": "NUMERICALLY_CONVERGENT" if index == 3 else "NOT_RUN",
+            }
+        )
+
+    candidate_a, metadata_a = propose_candidate(9, history)
+    candidate_b, metadata_b = propose_candidate(9, history)
+    assert candidate_a == candidate_b
+    assert metadata_a == metadata_b
+    assert metadata_a["algorithm"] == ALGORITHM_VERSION
+    assert metadata_a["strategy"] == "ELITE_NEIGHBOUR"
+    assert metadata_a["parent_index"] == 3
+    assert candidate_a not in {(item["n"], item["nu"], item["dt"]) for item in history}
+    assert candidate_score(history[2]) > candidate_score(history[0])
+
+
+def test_adaptive_search_keeps_a_fixed_exploration_fraction():
+    from navier_stokes.adaptive_search import propose_candidate
+
+    history = []
+    for index in range(1, 12):
+        n, nu, dt = candidate_at(index)
+        history.append(
+            {
+                "index": index,
+                "n": n,
+                "nu": nu,
+                "dt": dt,
+                "checks_passed": 5,
+                "checks_total": 10,
+                "initial_audit_status": "FAIL",
+                "verification_status": "NOT_RUN",
+            }
+        )
+    candidate, metadata = propose_candidate(12, history)
+    assert metadata["strategy"] == "HALTON_EXPLORATION"
+    assert candidate not in {(item["n"], item["nu"], item["dt"]) for item in history}
+
+
+def test_adaptive_score_is_only_a_ranking_and_never_accepts_a_candidate():
+    from navier_stokes.adaptive_search import candidate_score
+
+    assert 0.0 <= candidate_score(
+        {
+            "checks_passed": 10,
+            "checks_total": 10,
+            "initial_audit_status": "PASS",
+            "verification_status": "NUMERICALLY_CONVERGENT",
+        }
+    ) <= 1.0
+    assert candidate_score(
+        {
+            "checks_passed": 0,
+            "checks_total": 10,
+            "initial_audit_status": "FAIL",
+            "verification_status": "NOT_RUN",
+        }
+    ) == 0.0
