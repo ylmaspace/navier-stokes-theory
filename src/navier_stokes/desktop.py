@@ -87,7 +87,7 @@ def print_banner() -> None:
     print("=" * 62)
     print("[SISTEMA] Motor principal: Fourier pseudoespectral 3D / RK4")
     print("[SISTEMA] Contraste independiente: diferencias finitas 3D / Heun RK2")
-    print("[SISTEMA] Modelo actual: periódico, no forzado, Taylor–Green")
+    print("[SISTEMA] Modelo: periódico y no forzado (f=0); auditorías TG, ABC y aleatoria solenoidal")
     print("[SISTEMA] Exploración: secuencia Halton reproducible + presupuesto ampliable")
     print(f"[CARPETA] Datos e informes: {workspace_root()}")
     print(f"[RECUPERACIÓN] Punto de control: {workspace_root() / CHECKPOINT_PATH}")
@@ -658,12 +658,17 @@ class ResearchEngine:
                     dt=args.dt,
                     final_time=args.final_time,
                     output_dir=out,
+                    initial_condition=args.initial_condition,
+                    seed=args.seed,
                 )
                 print(
                     f"[AUDIT] {report['summary']['numerical_status']} — "
                     f"{report['summary']['checks_passed']}/{report['summary']['checks_total']}"
                 )
-                if report["summary"]["numerical_status"] == "PASS":
+                if (
+                    report["summary"]["numerical_status"] == "PASS"
+                    and args.initial_condition == "taylor-green"
+                ):
                     print("[VERIFY] Iniciando repetición y refinamiento temporal...")
                     result = verify_candidate(
                         n=args.n,
@@ -674,6 +679,14 @@ class ResearchEngine:
                         output_dir=workspace_root() / REPORT_ROOT / "manual_verification",
                     )
                     print(f"[VERIFY] {result['status']}")
+                if (
+                    report["summary"]["numerical_status"] == "PASS"
+                    and args.initial_condition != "taylor-green"
+                ):
+                    print(
+                        "[VERIFY] La batería profunda heredada solo verifica Taylor-Green; "
+                        "esta familia queda registrada sin ascenderla."
+                    )
                 print(f"[REPORT] {out / 'audit_report.md'}")
                 self.completed = 1
                 self.state = "COMPLETED"
@@ -725,7 +738,7 @@ def help_text() -> None:
 COMANDOS DEL MOTOR
   NavierLab -init --max 500 [--fresh]    Presupuesto finito de experimentos
   NavierLab -init --until-stop [--fresh] Ejecutar hasta stop/Ctrl+C
-  run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002
+  run audit --n 16 --nu 0.01 --dt 0.00025 --final-time 0.002 --initial-condition abc-beltrami
   run quality                            Ejecutar Ruff, Pytest y compilación
   run reality                            Ejecutar REALITY CROSS-CHECK (SciPy/SymPy/mpmath)
   pause | resume | stop                  Controlar investigación activa
@@ -810,6 +823,12 @@ def dispatch(engine: ResearchEngine, command: str) -> bool:
         parser.add_argument("--nu", type=float, default=0.01)
         parser.add_argument("--dt", type=float, default=0.0005)
         parser.add_argument("--final-time", type=float, default=0.002)
+        parser.add_argument(
+            "--initial-condition",
+            choices=("taylor-green", "abc-beltrami", "random-solenoidal"),
+            default="taylor-green",
+        )
+        parser.add_argument("--seed", type=int, default=0)
         try:
             args, unknown = parser.parse_known_args(parts[2:])
             if unknown:
